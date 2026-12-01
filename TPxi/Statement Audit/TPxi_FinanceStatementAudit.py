@@ -10,11 +10,7 @@
 # Updated on: 2026-12-01
 #
 # Changes
-#   2.0.0  2026-12-01  Updates from the TPxi script service, like TPxi Texting and TPxi Benevolence:
-#               the page shows when a newer version is published, and Update now saves it over this
-#               script under whatever name it was saved as. Anyone who can use the page (Finance or
-#               FinanceAdmin) can update it; TouchPoint does not limit who saves a Python script, and
-#               the people who run statements are the ones who will see the notice.
+#   2.0.0  2026-12-01  Updates from the TPxi script service
 #   2026-12-01  Counts statements, not givers, using TouchPoint's own statement rules (its
 #               Contributors function and statement run):
 #               - a married couple whose Statement Option is blank (or either chose Joint) gets one
