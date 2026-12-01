@@ -10,6 +10,11 @@
 # Updated on: 2026-12-01
 #
 # Changes
+#   2.0.0  2026-12-01  Updates from the TPxi script service, like TPxi Texting and TPxi Benevolence:
+#               the page shows when a newer version is published, and Update now saves it over this
+#               script under whatever name it was saved as. Anyone who can use the page (Finance or
+#               FinanceAdmin) can update it; TouchPoint does not limit who saves a Python script, and
+#               the people who run statements are the ones who will see the notice.
 #   2026-12-01  Counts statements, not givers, using TouchPoint's own statement rules (its
 #               Contributors function and statement run):
 #               - a married couple whose Statement Option is blank (or either chose Joint) gets one
@@ -39,6 +44,14 @@
 
 import datetime
 import re
+
+SA_VERSION = '2.0.0'
+# Updates come from the TPxi script service, like TPxi Texting and TPxi Benevolence: the page asks
+# DC_API_BASE which version is newest, and Update now pulls the new code from
+# DC_API_WORKER and saves it over this script, under whatever name it was saved as.
+DC_SCRIPT_ID = 'TPxi_StatementAudit'
+DC_API_BASE = 'https://scripts.displaycache.com/api/touchpoint'
+DC_API_WORKER = 'https://touchpoint-scripts.bswaby.workers.dev/api/touchpoint'
 
 
 def _json_escape_string(s):
@@ -350,6 +363,44 @@ LIST_NAMES = {'addr:MissingStreet': 'Missing Street', 'addr:BadAddress': 'Bad Ad
               'stmt:gone': 'Deceased or Archived'}
 
 
+def dc_headers():
+    """Sent with the update download: this church's TouchPoint address and the script and version,
+    so the TPxi script service can say who is on what. No person, nothing from the database. The
+    admin setting TPxiSendHost = 0 turns it off (shared with the other TPxi scripts)."""
+    h = {}
+    try:
+        if str(model.Setting("TPxiSendHost", "1")).strip() in ("0", "false", "False"):
+            return h
+    except Exception:
+        pass
+    try:
+        host = str(model.CmsHost or "").strip()
+    except Exception:
+        host = ""
+    if host:
+        h["X-CmsHost"] = host
+    h["X-TPxi-Script"] = DC_SCRIPT_ID
+    h["X-TPxi-Version"] = SA_VERSION
+    return h
+
+
+def apply_update():
+    """Saves the newest Statement Audit over this script, under whatever name it was saved as."""
+    name = re.sub(r'[^\w.\- ]', '', param('script_name')) or DC_SCRIPT_ID
+    try:
+        code = model.RestGet(DC_API_WORKER + '/scripts/' + DC_SCRIPT_ID, dc_headers()) or ''
+    except Exception as e:
+        return {'success': False, 'message': 'Could not download the update: %s' % e}
+    code = unicode(code)
+    # Never save something that is not this script: an error page, an empty reply or another tool
+    # would break the page.
+    if len(code) < 5000 or 'SA_VERSION' not in code or 'def analyze' not in code:
+        return {'success': False, 'message': 'The download did not look like Statement Audit, so nothing was changed.'}
+    m = re.search(r"SA_VERSION = '([\d.]+)'", code)
+    model.WriteContentPython(name, code)
+    return {'success': True, 'version': m.group(1) if m else '', 'message': 'Updated %s. Reloading.' % name}
+
+
 # Finance only. #Roles at the top sets who sees it in menus; /PyScriptForm/ does not check it, so check here too.
 ALLOWED = model.UserIsInRole('Finance') or model.UserIsInRole('FinanceAdmin')
 
@@ -393,6 +444,10 @@ elif model.HttpMethod == "post":
             'onlineNoEmail': len([st for st in online if not st['acct'] and not st['email']]),
             'none': none,
             'lapsed': len(lapsed(year))})
+
+    elif action == 'apply_update':
+        # reached only by Finance or FinanceAdmin (the role check above)
+        print safe_json(apply_update())
 
     elif action == 'get_list':
         key = param('list')
@@ -464,6 +519,10 @@ else:
     .sa .key-issues h4 { margin: 0 0 8px 0; color: #856404; }
     .sa .key-issues ul { margin: 0; padding-left: 20px; }
     .sa .key-issues li { margin-bottom: 5px; color: #6b4f00; }
+    .sa .sa-upd { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #e8f4fd; border: 1px solid #b8daff; border-radius: 8px; padding: 12px 18px; margin-bottom: 18px; color: #0b3d6b; }
+    .sa .sa-upd button { padding: 7px 14px; background: #007bff; color: #fff; border: 1px solid #007bff; border-radius: 4px; cursor: pointer; font-size: 14px; font-weight: 600; }
+    .sa .sa-upd button:disabled { opacity: .6; cursor: default; }
+    .sa .ver { color: #999; font-size: 12px; margin-top: 8px; }
     .sa .loading, .sa .no-data { text-align: center; padding: 30px; color: #777; }
     .sa-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1050; justify-content: center; align-items: center; }
     .sa-modal.active { display: flex; }
@@ -504,6 +563,7 @@ else:
     </div>
     <p class="lead">Every statement TouchPoint will make for this year, worked out the way TouchPoint makes them: a married couple shares one joint statement under the head of household, the address is the person&#39;s own when they have one (otherwise the family&#39;s), and only tax-deductible gifts count. Click any row to see the people, tag them for bulk fixes, or download the list.</p>
 
+    <div id="saUpd" class="sa-upd" style="display:none"></div>
     <div id="keyIssues" class="key-issues" style="display:none"><h4>Before statements go out</h4><ul id="issuesList"></ul></div>
 
     <div class="summary-grid">
@@ -513,6 +573,7 @@ else:
         <div class="summary-card issues"><h3 id="noneTitle">Givers with no statement</h3><table class="stat-table"><tbody id="noneBody"><tr><td class="loading">Loading...</td></tr></tbody></table><p class="card-note" id="noneNote"></p></div>
         <div class="summary-card"><h3 id="lapsedTitle">Gave last year, not yet this year</h3><table class="stat-table"><tbody id="lapsedBody"><tr><td class="loading">Loading...</td></tr></tbody></table><p class="card-note">No gifts yet this year, and no spouse whose gifts cover them, so no statement unless they give before December 31.</p></div>
     </div>
+    <div class="ver">Statement Audit ''' + SA_VERSION + '''</div>
 </div>
 
 <div class="sa-modal" id="saModal">
@@ -724,6 +785,30 @@ else:
     $('fClear').addEventListener('click', function(){ $('mFilter').value = ''; ['fEmail', 'fCell', 'fFrom'].forEach(function(id){ $(id).value = ''; }); draw(); });
     $('mTag').addEventListener('click', tag);
     $('mCsv').addEventListener('click', csv);
+    // a newer Statement Audit on the TPxi script service: asked from the browser (TouchPoint's own
+    // server calls are often challenged by Cloudflare), offered only when it is NEWER, compared
+    // number by number so 2.10.0 beats 2.9.0
+    (function(){
+        var MINE = ''' + safe_json(SA_VERSION) + ''', SID = ''' + safe_json(DC_SCRIPT_ID) + ''';
+        function cmp(a, b){ var x = String(a || '').split('.'), y = String(b || '').split('.');
+            for (var i = 0; i < Math.max(x.length, y.length); i++) { var p = parseInt(x[i], 10) || 0, q = parseInt(y[i], 10) || 0; if (p !== q) return p > q ? 1 : -1; } return 0; }
+        function show(v){
+            var el = $('saUpd'); el.style.display = 'flex';
+            el.innerHTML = '<span><strong>A newer Statement Audit is out: ' + esc(v) + '</strong> You have ' + esc(MINE) + '. Updating changes nothing in TouchPoint but this page.</span>' +
+                '<span><button type="button" id="saUpdGo">Update now</button> <span id="saUpdSt"></span></span>';
+            $('saUpdGo').onclick = function(){
+                var b = this, st = $('saUpdSt'); b.disabled = true; st.textContent = 'Updating...';
+                var parts = location.pathname.split('/'), name = '';
+                for (var i = 0; i < parts.length; i++) { if (parts[i] === 'PyScriptForm' || parts[i] === 'PyScript') name = decodeURIComponent(parts[i + 1] || ''); }
+                post({action: 'apply_update', script_name: name}, function(r){ st.textContent = r.message || ''; if (r.success) setTimeout(function(){ location.reload(); }, 800); else b.disabled = false; });
+            };
+        }
+        try {
+            var x = new XMLHttpRequest(); x.open('GET', ''' + safe_json(DC_API_BASE + '/script-versions?s=' + DC_SCRIPT_ID + '&v=' + SA_VERSION) + ''', true); x.timeout = 5000;
+            x.onreadystatechange = function(){ if (x.readyState !== 4 || x.status !== 200) return; try { var v = JSON.parse(x.responseText)[SID]; if (v && cmp(v, MINE) > 0) show(v); } catch (e) {} };
+            x.send();
+        } catch (e) {}
+    })();
     load();
 })();
 </script>
