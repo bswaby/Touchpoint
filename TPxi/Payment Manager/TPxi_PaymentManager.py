@@ -26,6 +26,11 @@ A complete, responsive payment management system with:
 # Look up anyone in TouchPoint, log calls and emails from Outlook
 # or your phone. No tab switching, no lost context.
 # https://tpxigo.com
+#
+# TPxi Scan - attendance rolls without the re-typing.
+# Teachers keep marking paper; a quick scan posts every checkmark
+# straight to TouchPoint. Your office stops re-keying rolls.
+# https://tpxiscan.com
 # ----------------------------------------------------------------
 
 --Upload Instructions Start--
@@ -38,6 +43,137 @@ To upload code to Touchpoint, use the following steps:
 
 Changelog
 ---------
+v2.8.0 - Dec 2026
+  - Fixed: Receipts' Print, Email and Customize could open someone else's
+          payment. They found the payment by its TransactionId, but every
+          payment one staff member records through Payment Manager gets
+          the same one ("Adjustment (" + their number + ")"; at FBCH 2,741
+          payments share 41), so the first match won: a different person,
+          often years earlier. Email then sent that person a duplicate of
+          their old receipt, and Customize could build a receipt from one
+          person's payment and send it to another. Each row now names its
+          own payment line, so the right receipt is always the one used.
+  - Several computers can now share Square Terminals safely (the same
+          rules TPxi OneVisit's desks use):
+          * Before sending an amount, Payment Manager asks Square whether
+            that Terminal is already waiting on a payment. If it is, it
+            says how much and since when, and sends nothing. Square
+            queues a second payment behind the first, so without this a
+            family could be asked to pay twice.
+          * Record payment marks the Terminals that are busy right now.
+          * A payment window only checks and cancels the payment it
+            started, for that person and involvement.
+          * Cancel asks Square first: a card that was already taken is
+            recorded, not shown as canceled.
+  - Added: refunding a Square card payment (Finance, FinanceAdmin or
+          Admin). Receipts shows a Refund button on Square card
+          payments. The Refund window shows what was paid, on which card,
+          anything already refunded and what can still be refunded; you
+          enter the amount (all or part), a reason, and what happens to
+          their balance:
+          * They owe it again: a refund line in their payment history puts
+            the amount back on their balance.
+          * Keep their balance where it is: the same refund line, plus an
+            ADJ| line reducing the fee by the same amount.
+          Square sends the money back to the card first; TouchPoint is only
+          changed once Square accepts the refund. Every line carries the
+          reason, Square's refund id, the card and who did it. Pressing
+          Refund twice never refunds twice.
+  - Added: Square refunds made outside Payment Manager (in the Square
+          Dashboard, say) on card payments TouchPoint has now show at the
+          top under "not in TouchPoint yet" (the last 30 days), and in
+          that payment's Refund window at any age, with the same two
+          choices, so the history always matches Square.
+  - Receipts and the inline breakdown now label Square payments "Card
+          (Square)" and their refunds "Square Refund" (they showed as
+          Other Payment and Charge), and Square payments count as
+          Payment Manager's own for re-emailing receipts.
+  - Receipts ties refunds to their payments: a Square card payment shows
+          "Refunded $X" (or "Refunded in full"), or "Refunded in Square,
+          not in TouchPoint yet" with Record it; a refund line says which
+          payment it refunds; and each "not in TouchPoint yet" item links
+          to its payment.
+  - Updates work like TPxi Statement Audit's: a newer version is offered
+          only when it really is newer, compared number by number (before,
+          any different version was offered, so a copy ahead of the
+          published one was offered an older build to install over
+          itself); Update now saves over the script under the name it was
+          saved as; only FinanceAdmin and Admin see the button (others are
+          told who to ask); and it checks that the NEW version landed and
+          names it ("Updated to v2.9.0"). It used to look for the version it
+          was leaving.
+  - Receipts show refunds: a Square card payment's receipt (Print, Email,
+          Customize) lists each refund recorded against it (date, amount,
+          card, reason) and what was paid after refunds, and a refund line
+          prints and emails as a refund notice (what was refunded, to which
+          card, for which payment, the reason, today's balance).
+  - Square ids are kept exactly as Square sends them (refund ids carry
+          an underscore), so a recorded refund is always recognized and
+          can never be recorded twice.
+  - An answer from Square that is not what it should be no longer stops
+          the page.
+  - 2.7.0 was never published on its own; everything in it is part of
+          2.8.0.
+
+v2.7.0 - Nov 2026
+  - New look, matching the newer TPxi tools: a top bar with Outstanding,
+          Payment history and Receipts tabs, lighter tables, and a cleaner
+          Record payment window. Moving between views no longer reloads
+          the whole TouchPoint page, and Back still works.
+  - Confirmations happen in the page instead of browser pop-ups.
+  - Added: card payments on a Square Terminal. Record payment offers
+          "Card on Square Terminal": the amount goes to the Terminal you
+          pick, the page shows when the card is tapped, and once Square
+          says it is paid the payment is recorded on the involvement
+          (SQR|, with Square's payment id and the card) and the usual
+          receipt is emailed. Nothing is recorded unless Square says it
+          is paid, and a Square payment can never be recorded twice.
+  - Added: a "paid but not recorded" list at the top of the page for
+          Terminal payments from the last 7 days that Square took but
+          TouchPoint does not have (the page was closed mid-payment).
+  - Added: a Square Terminal tab in Settings, in sections (Connect,
+          Locations, Items, Terminals, Guide) that show whether each is
+          set up, with each section's how-to beside it and step-by-step
+          instructions in Guide: connect to Square (access token), choose which
+          Square location each program's card payments go to (plus a
+          default), and pair Terminals, each at one location. Record
+          payment offers only the Terminals at that program's location,
+          so the money lands where your books expect it. The token is
+          saved in the TouchPoint setting SquareAccessToken, shared with
+          TPxi Square Finance, and is never sent to the browser.
+          FinanceAdmin or Admin only.
+  - Added: Square items. Each involvement can be rung up as a Square
+          item (so Square's reports and TPxi Square Finance see what it
+          was for), with a rule for involvements that have none: stop and
+          say an item is needed, use a default item, or send it with no
+          item. An admin can pick the item right in Record payment.
+  - Added: "This computer uses" a chosen Terminal, so each desk starts
+          on its own Terminal.
+  - The Square Terminal tab shows whether the access token is saved
+          (last 4 characters), checks it with Square every time the tab
+          opens (business name and locations), and its box is never
+          filled in by the browser's saved passwords.
+  - Added: Square Terminal as a type on the Receipts tab.
+  - Fixed: a receipt template that exists but is empty sent a blank
+          receipt email. It now falls back to the built-in receipt.
+
+v2.6.3 - Nov 2026
+  - Security: the page now checks roles itself. The #roles line at
+          the top only protects /PyScript; TouchPoint does not check it
+          on /PyScriptForm, which is how this page runs. Every page view
+          and every action (record payment, adjust balance, pay links,
+          receipts) now needs Finance, FinanceAdmin, ManageTransactions
+          or Admin. Settings, email templates and Update now need
+          FinanceAdmin or Admin.
+
+v2.6.2 - Jul 2026
+  - Added: TPxi Scan to the tools list up top.
+  - Note: investigated new-form (type 26) outstanding balances vs the
+          TouchPoint UI. TransactionSummary (the existing source) reads
+          the actual ledger and matches the UI, including comps, manual
+          payments, and refunds; RegistrationTransactionSummary does not
+          capture those, so no source change was made.
+
 v2.6.1 - Jun 2026
   - Added: Payers view now visually groups by involvement. Each
            involvement gets a dark-blue header row showing the
@@ -453,7 +589,7 @@ from collections import defaultdict
 # =====================================================================
 # VERSION / AUTO-UPDATE  (matches the TPxi house pattern)
 # =====================================================================
-APP_VERSION = '2.6.1'
+APP_VERSION = '2.8.0'
 DC_SCRIPT_ID = 'TPxi_PaymentManager'
 DC_API_BASE = 'https://scripts.displaycache.com/api/touchpoint'
 DC_API_WORKER = 'https://touchpoint-scripts.bswaby.workers.dev/api/touchpoint'
@@ -488,6 +624,1594 @@ PM_SETTINGS_KEY = 'PaymentManager_Settings'
 # General Settings (defaults -- override via Settings UI)
 DEFAULT_PROGRAM_ID = 0
 PAGE_TITLE = "Payment Manager"
+
+# =====================================================================
+# WHO CAN USE IT
+# The #roles line at the top of this file only protects /PyScript.
+# TouchPoint does not check it on /PyScriptForm, which is how this page
+# runs, so the page checks roles itself on every request.
+# =====================================================================
+PM_USE_ROLES = ('Finance', 'FinanceAdmin', 'ManageTransactions', 'Admin')
+PM_ADMIN_ROLES = ('FinanceAdmin', 'Admin')
+# Changing settings, the email templates, or installing an update
+PM_ADMIN_ACTIONS = ('save_settings', 'save_template', 'reset_template', 'apply_update',
+                    'sq_items', 'sq_orgs', 'sq_item_map', 'sq_item_rule',
+                    'sq_save_token', 'sq_locations', 'sq_save_mapping', 'sq_pair_start',
+                    'sq_pair_check', 'sq_pair_cancel', 'sq_remove_device')
+
+
+def pm_tx_where(tx_id):
+    """Which payment line a receipt action means. The receipt list sends '#<row number>', which
+    is unique. TransactionId is not: every payment one staff member records through Payment
+    Manager gets the same 'Adjustment (<their PeopleId>)', so matching on it found whichever
+    of their payments came first (someone else's receipt). The text match is kept only for
+    an older page that still sends it."""
+    m = re.match(r'^#(\d{1,12})$', tx_id or '')
+    if m:
+        return 't.Id = %d' % int(m.group(1))
+    return "t.TransactionId = '" + (tx_id or '').replace("'", "''") + "'"
+
+
+def pm_has_role(roles):
+    """True when the signed-in user has any of these roles. Any error means no."""
+    for r in roles:
+        try:
+            if model.UserIsInRole(r):
+                return True
+        except:
+            pass
+    return False
+
+
+def pm_denied_page(msg):
+    return ('<div style="max-width:560px;margin:60px auto;padding:20px 24px;border:1px solid #e0c5c5;'
+            'border-radius:8px;background:#fdf3f3;color:#5c1f1f;font-family:Segoe UI,Helvetica,Arial,sans-serif;">'
+            '<h3 style="margin:0 0 8px;">Payment Manager</h3><p style="margin:0;">' + msg + '</p></div>')
+
+# =====================================================================
+# JSON THAT SURVIVES NAMES WITH ACCENTS
+# IronPython's json.dumps breaks on non-ASCII text, so everything new in
+# 2.7.0 (Square Terminal) builds its JSON with this instead.
+# =====================================================================
+def _pm_json_str(s):
+    if not isinstance(s, (str, unicode)):
+        s = unicode(s)
+    out = ['"']
+    for ch in s:
+        try:
+            c = ord(ch)
+        except Exception:
+            out.append('\\ufffd')
+            continue
+        if c == 0x22:
+            out.append('\\"')
+        elif c == 0x5C:
+            out.append('\\\\')
+        elif c == 0x0A:
+            out.append('\\n')
+        elif c == 0x0D:
+            out.append('\\r')
+        elif c == 0x09:
+            out.append('\\t')
+        elif c < 0x20 or c >= 0x7F:
+            out.append('\\u%04x' % c)
+        else:
+            out.append(chr(c))
+    out.append('"')
+    return ''.join(out)
+
+
+def _pm_json(o):
+    if o is None:
+        return 'null'
+    if o is True:
+        return 'true'
+    if o is False:
+        return 'false'
+    if isinstance(o, (int, long)):
+        return str(o)
+    if isinstance(o, float):
+        return 'null' if o != o else repr(o)
+    if isinstance(o, (str, unicode)):
+        return _pm_json_str(o)
+    if isinstance(o, dict):
+        return '{' + ','.join(_pm_json_str(unicode(k)) + ':' + _pm_json(v) for k, v in o.items()) + '}'
+    if isinstance(o, (list, tuple)):
+        return '[' + ','.join(_pm_json(x) for x in o) + ']'
+    return _pm_json_str(unicode(o))
+
+
+def pm_safe_json(o):
+    try:
+        return _pm_json(o)
+    except Exception as e:
+        return '{"success":false,"message":' + _pm_json_str('Could not build the answer: ' + repr(e)) + '}'
+
+
+# =====================================================================
+# SQUARE TERMINAL (2.7.0)
+# Card payments taken on a Square Terminal at the desk, recorded on the
+# person's involvement like a check or cash payment.
+#   * The Square access token lives in the TouchPoint setting
+#     SquareAccessToken (shared with TPxi Square Finance). It is never
+#     sent to the browser.
+#   * The location and the paired Terminals live in Text Content
+#     PaymentManager_SquareTerminal (nothing secret in it).
+#   * A payment is recorded as "SQR|<note> (Square <payment id>, Visa 1234)".
+#     The payment id in the note is how the page knows a Square payment is
+#     already recorded, so it can never be recorded twice.
+# =====================================================================
+SQ_TOKEN_SETTING = 'SquareAccessToken'
+SQ_HOST = 'connect.squareup.com'
+SQ_VERSION = '2024-01-18'
+PM_SQUARE_KEY = 'PaymentManager_SquareTerminal'
+SQUARE_PAYMENT_TYPE = 'SQR|'
+SQ_ID_RE = re.compile(r'^[A-Za-z0-9_:\-]{2,120}$')
+SQ_REF_RE = re.compile(r'^PM:(\d{1,10}):(\d{1,10})$')
+SQ_MAX_CENTS = 2500000
+SQ_BRANDS = {'VISA': 'Visa', 'MASTERCARD': 'Mastercard', 'AMERICAN_EXPRESS': 'Amex',
+             'DISCOVER': 'Discover', 'DISCOVER_DINERS': 'Diners', 'JCB': 'JCB',
+             'CHINA_UNIONPAY': 'UnionPay', 'INTERAC': 'Interac', 'EFTPOS': 'eftpos'}
+
+class PMSquareError(Exception):
+    pass
+
+
+def pm_sq_token():
+    try:
+        return unicode(model.Setting(SQ_TOKEN_SETTING, '') or '').strip()
+    except Exception:
+        return ''
+
+
+def pm_sq(method, path, body=None, token=None):
+    """One call to Square. Returns Square's JSON, or raises PMSquareError with Square's own words."""
+    import httplib
+    t = token or pm_sq_token()
+    if not t:
+        raise PMSquareError('No Square access token is saved yet. An admin can add one in Settings.')
+    headers = {'Authorization': 'Bearer ' + t, 'Accept': 'application/json',
+               'Content-Type': 'application/json', 'Square-Version': SQ_VERSION}
+    conn = httplib.HTTPSConnection(SQ_HOST)
+    try:
+        if body is not None:
+            conn.request(method, path, pm_safe_json(body), headers)
+        else:
+            conn.request(method, path, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        status = resp.status
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    try:
+        data = json.loads(raw) if raw else {}
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}   # an answer that is not an object never reaches the callers' .get()
+    if status < 200 or status >= 300:
+        errs = data.get('errors') or [] if isinstance(data, dict) else []
+        detail = ''
+        if errs:
+            detail = errs[0].get('detail') or errs[0].get('code') or ''
+        if status in (401, 403):
+            raise PMSquareError('Square refused the access token (%s). %s' % (status, detail or 'It may have been revoked or lack a permission.'))
+        raise PMSquareError('Square answered %s. %s' % (status, detail))
+    return data
+
+
+def pm_sq_config():
+    """Square Terminal setup: locations (from Square), the default location, which location each
+    program uses, the paired Terminals (each at one location), and a pairing in progress."""
+    d = {}
+    try:
+        raw = model.TextContent(PM_SQUARE_KEY)
+        if raw:
+            d = json.loads(raw)
+    except Exception:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    if not isinstance(d.get('locations'), dict):
+        d['locations'] = {}
+    if not isinstance(d.get('programs'), dict):
+        d['programs'] = {}
+    d['default_location'] = d.get('default_location') or ''
+    if not isinstance(d.get('devices'), list):
+        d['devices'] = []
+    if not isinstance(d.get('pending'), dict):
+        d['pending'] = None
+    if not isinstance(d.get('items'), dict):
+        d['items'] = {}
+    if d.get('item_rule') not in ('require', 'default', 'none'):
+        d['item_rule'] = 'none'
+    if not isinstance(d.get('default_item'), dict):
+        d['default_item'] = None
+    if not isinstance(d.get('check'), dict):
+        d['check'] = {}
+    if not isinstance(d.get('token_saved'), dict):
+        d['token_saved'] = {}
+    # an early 2.7.0 build kept a single location
+    old = d.pop('location_id', '') or ''
+    old_name, old_cur = d.pop('location_name', ''), d.pop('currency', '') or 'USD'
+    if old:
+        d['locations'].setdefault(old, {'name': old_name or old, 'currency': old_cur})
+        if not d['default_location']:
+            d['default_location'] = old
+        for x in d['devices']:
+            if isinstance(x, dict) and not x.get('location_id'):
+                x['location_id'] = old
+    return d
+
+
+def pm_sq_config_save(d):
+    model.WriteContentText(PM_SQUARE_KEY, pm_safe_json(d), '')
+
+
+def pm_sq_ready(cfg=None):
+    """Card payments can be offered: a token and at least one paired Terminal."""
+    cfg = cfg or pm_sq_config()
+    return bool(cfg.get('devices') and pm_sq_token())
+
+
+def pm_sq_org_program(oid):
+    """(program id, program name) of an involvement, by its main division, as the views group it."""
+    try:
+        r = q.QuerySqlTop1("SELECT TOP 1 d.ProgId, p.Name FROM Organizations o WITH (NOLOCK) "
+                           "LEFT JOIN Division d WITH (NOLOCK) ON d.Id = o.DivisionId "
+                           "LEFT JOIN Program p WITH (NOLOCK) ON p.Id = d.ProgId WHERE o.OrganizationId = %d" % int(oid))
+        if r and getattr(r, 'ProgId', None):
+            return (int(r.ProgId), unicode(getattr(r, 'Name', '') or ''))
+    except Exception:
+        pass
+    return (0, '')
+
+
+def pm_sq_item_for(cfg, oid):
+    """(item, why) for an involvement's card payments. why: 'involvement' (its own item), 'default'
+    (the default item), 'none' (rung up with no item) or 'require' (an item is needed first)."""
+    it = (cfg.get('items') or {}).get(str(oid))
+    if isinstance(it, dict) and it.get('id'):
+        return (it, 'involvement')
+    rule = cfg.get('item_rule') or 'none'
+    if rule == 'default':
+        d = cfg.get('default_item')
+        return (d, 'default') if isinstance(d, dict) and d.get('id') else (None, 'require')
+    if rule == 'require':
+        return (None, 'require')
+    return (None, 'none')
+
+
+def pm_sq_clean_item(raw):
+    """An item as the page sends it ({id, label, pricing, price}), checked. None when it is not one."""
+    try:
+        d = json.loads(raw) if isinstance(raw, basestring) else raw
+    except Exception:
+        return None
+    if not isinstance(d, dict) or not SQ_ID_RE.match(unicode(d.get('id') or '')):
+        return None
+    price = d.get('price')
+    return {'id': unicode(d['id']), 'label': unicode(d.get('label') or 'Square item')[:120],
+            'pricing': 'variable' if d.get('pricing') == 'variable' else 'fixed',
+            'price': int(price) if isinstance(price, (int, long, float)) else None}
+
+
+def pm_money(cents):
+    return '$' + '{:,.2f}'.format((cents or 0) / 100.0)
+
+
+def pm_sq_location_for(cfg, prog_id):
+    """(location id, why) for a program's card payments. The id is '' when card payments are off
+    for it (why 'off') or it has no location and there is no default (why 'unset')."""
+    v = (cfg.get('programs') or {}).get(str(prog_id), '') if prog_id else ''
+    if v == 'none':
+        return ('', 'off')
+    if v and v in cfg['locations']:
+        return (v, 'program')
+    dflt = cfg.get('default_location') or ''
+    if dflt and dflt in cfg['locations']:
+        return (dflt, 'default')
+    return ('', 'unset')
+
+
+def pm_new_key():
+    try:
+        import System
+        return str(System.Guid.NewGuid())
+    except Exception:
+        import random
+        return '%032x' % random.getrandbits(128)
+
+
+SQ_OPAQUE_ID = re.compile(r'^[A-Za-z0-9_\-]{6,120}$')
+
+
+def pm_like_id(sid):
+    """A Square id inside a SQL LIKE: '_' is a wildcard there, so it is bracketed. (Ids are
+    checked against SQ_OPAQUE_ID first, so nothing else needs escaping.)"""
+    return unicode(sid).replace('_', '[_]')
+
+
+def pm_sq_recorded(payment_id):
+    """The TouchPoint transaction that already holds this Square payment, or None."""
+    if not payment_id or not SQ_OPAQUE_ID.match(payment_id):
+        return None
+    try:
+        r = q.QuerySqlTop1("SELECT TOP 1 Id FROM dbo.[Transaction] WITH (NOLOCK) "
+                           "WHERE [Message] LIKE 'SQR|%%(Square %s%%' AND [Message] NOT LIKE 'SQR|Refund of Square payment%%'"
+                           % pm_like_id(payment_id))
+        if r and getattr(r, 'Id', None):
+            return int(r.Id)
+    except Exception:
+        pass
+    return None
+
+
+SQ_ACTIVE = ('PENDING', 'IN_PROGRESS', 'CANCEL_REQUESTED')
+
+
+def pm_sq_busy(device_id=None):
+    """Terminals waiting on a card payment right now: {device id: that checkout}, newest first.
+    Several computers can send to one Terminal, and Square queues a second checkout behind the
+    first, so a family could be asked to pay twice. One search over the last 15 minutes (Square
+    stops waiting after 5). Raises PMSquareError when Square cannot be asked."""
+    from datetime import timedelta
+    since = (datetime.utcnow() - timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    flt = {'created_at': {'start_at': since}}
+    if device_id:
+        flt['device_id'] = device_id
+    data = pm_sq('POST', '/v2/terminals/checkouts/search',
+                 {'query': {'filter': flt, 'sort': {'sort_order': 'DESC'}}, 'limit': 100})
+    out = {}
+    for co in data.get('checkouts') or []:
+        if not isinstance(co, dict) or (co.get('status') or '') not in SQ_ACTIVE:
+            continue
+        dev = (co.get('device_options') or {}).get('device_id') or ''
+        if dev and dev not in out:
+            out[dev] = co
+    return out
+
+
+def pm_sq_busy_text(co):
+    """'waiting on a $25.00 card payment started 2 minutes ago'"""
+    amt = pm_money(int((co.get('amount_money') or {}).get('amount') or 0))
+    ago = ''
+    try:
+        started = datetime.strptime(unicode(co.get('created_at') or '')[:19], '%Y-%m-%dT%H:%M:%S')
+        mins = int((datetime.utcnow() - started).total_seconds() / 60)
+        ago = ' just now' if mins < 1 else (' 1 minute ago' if mins == 1 else ' %d minutes ago' % mins)
+    except Exception:
+        pass
+    return 'waiting on a ' + amt + ' card payment started' + (ago or ' a moment ago')
+
+
+# ---- refunds (2.8.0)
+# Refunding a Square card payment sends the money back to the card through Square and always
+# leaves a paper trail in TouchPoint: a refund line (SQR|Refund of Square payment <payment id>:
+# <reason> (Square refund <refund id>, card, by <name>)) that puts the amount back on their
+# balance, and, when the fee should stay at zero, an ADJ| line reducing the fee by the same amount.
+PM_REFUND_ROLES = ('Finance', 'FinanceAdmin', 'Admin')
+PM_REFUND_ACTIONS = ('sq_refund_info', 'sq_refund', 'sq_refund_record')
+SQ_PAY_IN_MSG = re.compile(r'\(Square (?!refund )([A-Za-z0-9_\-]{6,120})')
+SQ_REFUND_LINE = re.compile(r'^SQR\|Refund of Square payment ([A-Za-z0-9_\-]{6,120}):')
+SQ_KEY_RE = re.compile(r'^[A-Za-z0-9\-]{16,64}$')
+
+
+def pm_sq_pay_id_from_msg(msg):
+    """The Square payment id in a recorded card payment ('SQR|... (Square <id>, Visa 1234)'),
+    from Payment Manager or TPxi OneVisit. '' for anything else, refund lines included."""
+    msg = unicode(msg or '')
+    if not msg.startswith('SQR|') or msg.startswith('SQR|Refund of Square payment'):
+        return ''
+    m = SQ_PAY_IN_MSG.search(msg)
+    return m.group(1) if m else ''
+
+
+def pm_sq_refund_recorded(refund_id):
+    """The TouchPoint line that already holds this Square refund, or None."""
+    if not refund_id or not SQ_OPAQUE_ID.match(refund_id):
+        return None
+    try:
+        r = q.QuerySqlTop1("SELECT TOP 1 Id FROM dbo.[Transaction] WITH (NOLOCK) "
+                           "WHERE [Message] LIKE 'SQR|%%(Square refund %s%%'" % pm_like_id(refund_id))
+        if r and getattr(r, 'Id', None):
+            return int(r.Id)
+    except Exception:
+        pass
+    return None
+
+
+def pm_receipt_links(rows):
+    """Receipts: a Square card payment says how much TouchPoint has refunded of it (refundedTP),
+    and a refund line says which payment it refunds (refundOf: {tx, date})."""
+    pays, refs = {}, []
+    for r in rows:
+        msg = unicode(r.get('message') or '')
+        m = SQ_REFUND_LINE.match(msg)
+        if m:
+            refs.append((r, m.group(1)))
+            continue
+        pid = pm_sq_pay_id_from_msg(msg)
+        if pid and float(r.get('amount') or 0) > 0:
+            pays.setdefault(pid, []).append(r)
+    ids = list(pays.keys())[:200]
+    done = {}
+    for i in range(0, len(ids), 40):
+        cond = ' OR '.join("[Message] LIKE 'SQR|Refund of Square payment %s:%%'" % pm_like_id(x) for x in ids[i:i + 40])
+        for t in q.QuerySql("SELECT [Message], amt FROM dbo.[Transaction] WITH (NOLOCK) WHERE voided IS NULL AND (" + cond + ")"):
+            m = SQ_REFUND_LINE.match(unicode(t.Message or ''))
+            if m:
+                done[m.group(1)] = done.get(m.group(1), 0.0) + abs(float(t.amt or 0))
+    for pid, rs in pays.items():
+        if done.get(pid):
+            for r in rs:
+                r['refundedTP'] = round(done[pid], 2)
+    for r, pid in refs[:100]:
+        hit = q.QuerySqlTop1("SELECT TOP 1 Id, FORMAT(TransactionDate, 'yyyy-MM-dd') D FROM dbo.[Transaction] WITH (NOLOCK) "
+                             "WHERE [Message] LIKE 'SQR|%%(Square %s%%' AND [Message] NOT LIKE 'SQR|Refund of Square payment%%'"
+                             % pm_like_id(pid))
+        if hit and getattr(hit, 'Id', None):
+            r['refundOf'] = {'tx': int(hit.Id), 'date': unicode(getattr(hit, 'D', '') or '')}
+    return rows
+
+
+SQ_REFUND_PARTS = re.compile(r'^SQR\|Refund of Square payment ([A-Za-z0-9_\-]{6,120}): (.*) \(Square refund '
+                             r'([A-Za-z0-9_\-]{6,120})(?:, (.+?))?, by ([^)]*)\)\s*$')
+
+
+def pm_h(s):
+    return (unicode(s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+            .replace('"', '&quot;'))
+
+
+def pm_sq_refund_parts(msg):
+    """A refund line taken apart: {payid, reason, rid, card, who}, or None. The reason drops the
+    staff-only '[refunded in Square, recorded later]' marker."""
+    m = SQ_REFUND_PARTS.match(unicode(msg or ''))
+    if not m:
+        return None
+    why = m.group(2).replace(' [refunded in Square, recorded later]', '').strip()
+    return {'payid': m.group(1), 'reason': '' if why == 'No reason given' else why, 'rid': m.group(3),
+            'card': m.group(4) or '', 'who': m.group(5) or ''}
+
+
+def pm_sq_refunds_of(payid):
+    """Refund lines TouchPoint has for one Square payment, oldest first: [{date, amount, card, reason}]."""
+    out = []
+    if not payid or not SQ_OPAQUE_ID.match(payid):
+        return out
+    for t in q.QuerySql("SELECT FORMAT(TransactionDate, 'yyyy-MM-dd') D, amt, [Message] FROM dbo.[Transaction] WITH (NOLOCK) "
+                        "WHERE [Message] LIKE 'SQR|Refund of Square payment %s:%%' AND voided IS NULL ORDER BY TransactionDate"
+                        % pm_like_id(payid)):
+        parts = pm_sq_refund_parts(getattr(t, 'Message', '')) or {}
+        out.append({'date': unicode(getattr(t, 'D', '') or ''), 'amount': abs(float(getattr(t, 'amt', 0) or 0)),
+                    'card': parts.get('card', ''), 'reason': parts.get('reason', '')})
+    return out
+
+
+def pm_user_name():
+    try:
+        upid = model.UserPeopleId
+        if upid:
+            r = q.QuerySqlTop1("SELECT TOP 1 Name FROM People WITH (NOLOCK) WHERE PeopleId = %d" % int(upid))
+            return unicode(getattr(r, 'Name', '') or '')
+    except Exception:
+        pass
+    return ''
+
+
+def pm_clean_reason(s):
+    """A refund reason as it goes into a TouchPoint line: one line, no '|' (the type marker) and
+    no parentheses (so it can never look like a '(Square <id>' marker), at most 120 characters."""
+    s = re.sub(r'\s+', ' ', unicode(s or '')).strip()
+    s = s.replace('|', '/').replace('(', '[').replace(')', ']')
+    return s[:120]
+
+
+def pm_sq_card_label(payment):
+    try:
+        card = (payment.get('card_details') or {}).get('card') or {}
+        brand = card.get('card_brand') or ''
+        brand = SQ_BRANDS.get(brand, brand.replace('_', ' ').title())
+        last4 = card.get('last_4') or ''
+        return (brand + ' ' + last4).strip()
+    except Exception:
+        return ''
+
+
+def pm_cents(amount_text):
+    """'25', '25.5', '25.50' to 2550. None when it is not a plain amount."""
+    s = unicode(amount_text or '').strip().replace(',', '').replace('$', '')
+    if not re.match(r'^\d{1,7}(\.\d{1,2})?$', s):
+        return None
+    whole, _, frac = s.partition('.')
+    return int(whole) * 100 + int((frac + '00')[:2])
+
+
+# The page's stylesheet and script (2.7.0). Plain strings, not .format() templates.
+PM_CSS = r'''<style>
+#pm{--ink:#1f2937;--ink2:#374151;--muted:#6b7280;--line:#e5e7eb;--line2:#d1d5db;--soft:#f9fafb;--soft2:#f3f4f6;
+--brand:#1e3a5f;--brand2:#2c5282;--brandsoft:#eef2f7;--good:#166534;--goodsoft:#dcfce7;--bad:#991b1b;--badsoft:#fee2e2;
+--warn:#92400e;--warnsoft:#fef3c7;--info:#1e40af;--infosoft:#dbeafe;
+font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:var(--ink);font-size:14px;line-height:1.45}
+#pm *{box-sizing:border-box}
+#pm [hidden]{display:none!important}
+#pm a{color:var(--brand2)}
+#pm h3,#pm h4{color:var(--ink);font-weight:650;letter-spacing:-.01em}
+
+/* top bar */
+#pm .pm-top{max-width:1200px;margin:6px auto 14px;padding:0 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#pm .pm-brand{display:flex;align-items:baseline;gap:8px;margin-right:6px}
+#pm .pm-title{font-size:20px;font-weight:700;color:var(--brand);letter-spacing:-.02em}
+#pm .pm-ver{font-size:11px;color:var(--muted)}
+#pm .pm-tabs{display:flex;background:var(--soft2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+#pm .pm-tabs button{border:0;background:transparent;color:var(--ink2);padding:6px 14px;border-radius:7px;font-size:13px;font-weight:550;cursor:pointer;line-height:1.3}
+#pm .pm-tabs button:hover{background:#fff}
+#pm .pm-tabs button.on{background:#fff;color:var(--brand);box-shadow:0 1px 2px rgba(16,24,40,.12)}
+#pm .pm-topr{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#pm .pm-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--good);background:var(--goodsoft);border-radius:999px;padding:3px 10px;font-weight:600}
+#pm .pm-chip.off{color:var(--muted);background:var(--soft2)}
+#pm .pm-dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+
+/* page frame */
+#pm .pm-container{max-width:1200px;margin:0 auto 24px;padding:0 20px}
+#pm .pm-header{background:transparent;border:0;padding:0 0 12px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-radius:0}
+#pm .pm-header h3{margin:0;font-size:18px;color:var(--ink)}
+#pm .pm-header h3 .fa{color:var(--muted);font-size:15px}
+#pm .pm-actions{display:flex;gap:8px;flex-wrap:wrap}
+#pm .pm-search{margin-bottom:12px}
+#pm .form-control,#pm .pm-search .form-control{width:100%;max-width:420px;height:auto;padding:8px 12px;border:1px solid var(--line2);border-radius:8px;font-size:14px;color:var(--ink);background:#fff;box-shadow:none}
+#pm .form-control:focus,#pm input:focus,#pm select:focus,#pm textarea:focus{outline:2px solid #93c5fd;outline-offset:0;border-color:#93c5fd}
+#pm .pm-content{background:#fff;border:1px solid var(--line);border-radius:12px;overflow-x:auto;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+
+/* tables */
+#pm .pm-table{width:100%;border-collapse:collapse;margin:0;font-size:14px}
+#pm .pm-table thead th{background:var(--soft);color:var(--muted);font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;padding:10px 14px;border:0;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+#pm .pm-table td{padding:12px 14px;border:0;border-bottom:1px solid var(--soft2);vertical-align:top}
+#pm .pm-table tbody tr:hover>td{background:#fbfcfe}
+#pm .pm-table tbody tr:last-child>td{border-bottom:0}
+#pm .pm-table tfoot th,#pm .pm-table tfoot td{background:var(--soft);color:var(--ink);font-weight:650;padding:12px 14px;border-top:1px solid var(--line);text-align:left}
+#pm .pm-table tfoot th.pm-currency{text-align:right}
+#pm .pm-table tfoot th.pm-center{text-align:center}
+#pm tr.pm-org-group-header{background:var(--brandsoft)!important;color:var(--brand)!important}
+#pm tr.pm-org-group-header th{color:var(--brand)!important;font-weight:650;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#pm tr.pm-org-group-header th .fa{opacity:.6}
+#pm tr.pm-charge-row>td{background:var(--soft)!important}
+#pm .pm-currency{text-align:right;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+#pm .pm-positive{color:var(--good)}
+#pm .pm-negative{color:var(--bad)}
+#pm .pm-center{text-align:center}
+#pm .pm-contact{color:var(--muted);font-size:12.5px;margin-top:3px}
+#pm .pm-muted{color:var(--muted)}
+#pm .pm-btn-group{display:flex;flex-direction:column;gap:5px;min-width:128px}
+
+/* buttons */
+#pm .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 13px;border:1px solid var(--line2);border-radius:8px;background:#fff;color:var(--ink2);font-size:13px;font-weight:550;line-height:1.25;cursor:pointer;text-decoration:none;text-align:center;white-space:nowrap;transition:background .12s,border-color .12s,box-shadow .12s;box-shadow:0 1px 1px rgba(16,24,40,.04);transform:none;opacity:1}
+#pm .btn:hover{background:var(--soft);border-color:#9ca3af;transform:none;opacity:1}
+#pm .btn:disabled{opacity:.55;cursor:default}
+#pm .btn .fa{margin:0}
+#pm .btn-sm{padding:5px 10px;font-size:12px;border-radius:7px}
+#pm .btn-primary{background:var(--brand);border-color:var(--brand);color:#fff}
+#pm .btn-primary:hover{background:var(--brand2);border-color:var(--brand2);color:#fff}
+#pm .btn-success{background:var(--good);border-color:var(--good);color:#fff}
+#pm .btn-success:hover{background:#15803d;color:#fff}
+#pm .btn-secondary{background:#fff;border-color:var(--line2);color:var(--ink2)}
+#pm .btn-ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ink2)}
+#pm .btn-ghost:hover{background:var(--soft2);border-color:transparent}
+#pm .btn-outline-primary{color:var(--brand2);border-color:#bfd0e6}
+#pm .btn-outline-primary:hover{background:var(--brandsoft);border-color:var(--brand2)}
+#pm .btn-outline-success{color:var(--good);border-color:#bbe5c8}
+#pm .btn-outline-success:hover{background:#f0fdf4;border-color:var(--good)}
+#pm .btn-outline-info{color:var(--info);border-color:#c7d7fb}
+#pm .btn-outline-info:hover{background:#eff6ff;border-color:var(--info)}
+#pm .btn-outline-secondary{color:var(--ink2);border-color:var(--line2)}
+#pm .btn-danger{background:var(--bad);border-color:var(--bad);color:#fff}
+#pm .btn-danger:hover{background:#7f1d1d;color:#fff}
+#pm .fa{margin-right:2px}
+
+/* alerts and toasts */
+#pm .alert{padding:11px 14px;margin-bottom:12px;border:1px solid transparent;border-radius:10px;font-size:13.5px}
+#pm .alert-warning{color:var(--warn);background:var(--warnsoft);border-color:#fde68a}
+#pm .alert-danger{color:var(--bad);background:var(--badsoft);border-color:#fecaca}
+#pm .alert-success{color:var(--good);background:var(--goodsoft);border-color:#bbf7d0}
+#pm .alert-info{color:var(--info);background:var(--infosoft);border-color:#bfdbfe}
+#pm #alertContainer{position:fixed;top:16px;right:16px;z-index:10050!important;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 32px))}
+#pm #alertContainer .alert{margin:0;box-shadow:0 8px 24px rgba(16,24,40,.16)}
+
+/* loading */
+#pm .pm-loading{position:fixed;inset:0;background:rgba(255,255,255,.55);display:none;align-items:center;justify-content:center;z-index:9999;backdrop-filter:blur(1px)}
+#pm .pm-loading-spinner{text-align:center;padding:18px 22px;background:#fff;border-radius:12px;box-shadow:0 8px 24px rgba(16,24,40,.16);color:var(--muted);font-size:13px}
+#pm .pm-spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:pmspin .8s linear infinite;margin:0 auto}
+@keyframes pmspin{to{transform:rotate(360deg)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+#pm .pm-hidden{display:none!important}
+
+/* email views */
+#pm .email-meta{margin-bottom:20px;padding:16px 18px;background:var(--soft);border:1px solid var(--line);border-radius:10px}
+#pm .email-meta h4,#pm .email-body h4{margin-top:0;color:var(--ink)}
+#pm .email-body{padding:18px}
+#pm .email-content{border:1px solid var(--line);border-radius:10px;padding:18px;background:#fff;min-height:300px}
+
+/* dialogs */
+#pm .pm-modal{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:10000;display:none;align-items:center;justify-content:center;padding:16px}
+#pm .pm-dialog{background:#fff;border-radius:14px;width:100%;max-width:480px;max-height:92vh;overflow:auto;box-shadow:0 20px 50px rgba(16,24,40,.3)}
+#pm .pm-dhead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px 0}
+#pm .pm-dhead h3{margin:0;font-size:17px}
+#pm .pm-x{background:none;border:0;font-size:24px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 6px;border-radius:6px}
+#pm .pm-x:hover{background:var(--soft2)}
+#pm .pm-dbody{padding:14px 20px 20px}
+#pm .pm-dfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;flex-wrap:wrap}
+#pm .pm-field{margin-top:14px}
+#pm .pm-lbl{display:block;font-size:12.5px;font-weight:600;color:var(--ink2);margin-bottom:6px}
+#pm .pm-field input[type=text],#pm .pm-field input[type=number],#pm .pm-field input[type=password],#pm .pm-field select{width:100%;padding:9px 11px;border:1px solid var(--line2);border-radius:8px;font-size:14px;color:var(--ink);background:#fff;height:auto}
+#pm .pm-money{position:relative}
+#pm .pm-money span{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:15px}
+#pm .pm-money input{padding-left:24px!important;font-size:18px!important;font-weight:650;font-variant-numeric:tabular-nums}
+#pm .pm-payer{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#pm .pm-payer-name{font-weight:650}
+#pm .pm-payer-due{font-size:13px;color:var(--muted)}
+#pm .pm-payer-due span{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
+#pm .pm-seg{display:flex;gap:6px;flex-wrap:wrap}
+#pm .pm-seg label{margin:0;flex:1 1 auto;cursor:pointer;font-weight:normal}
+#pm .pm-seg input{position:absolute;opacity:0;width:1px;height:1px}
+#pm .pm-seg span{display:block;text-align:center;padding:9px 12px;border:1px solid var(--line2);border-radius:9px;font-size:13.5px;font-weight:600;color:var(--ink2);background:#fff;white-space:nowrap}
+#pm .pm-seg input:checked+span{border-color:var(--brand);background:var(--brandsoft);color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+#pm .pm-seg input:focus-visible+span{outline:2px solid #93c5fd}
+#pm .pm-help{font-size:12px;color:var(--muted);margin-top:5px}
+#pm .pm-refopt{display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border:1px solid var(--line2);border-radius:9px;margin:6px 0 0;font-weight:normal;cursor:pointer;font-size:13.5px;line-height:1.4}
+#pm .pm-refopt input{margin-top:3px;flex:0 0 auto}
+#pm .pm-unrec{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;color:var(--ink);font-size:13px}
+#pm .pm-refopt:has(input:checked){border-color:var(--brand);background:var(--brandsoft)}
+
+/* terminal wait */
+#pm .pm-term{text-align:center;padding:8px 0 4px}
+#pm .pm-term-amt{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+#pm .pm-term-who{color:var(--muted);font-size:13px;margin-top:2px}
+#pm .pm-term-state{margin:18px auto 0;display:inline-flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:var(--soft2);color:var(--ink2);font-weight:600;font-size:13.5px}
+#pm .pm-term-state.ok{background:var(--goodsoft);color:var(--good)}
+#pm .pm-term-state.bad{background:var(--badsoft);color:var(--bad)}
+#pm .pm-term-state.warn{background:var(--warnsoft);color:var(--warn)}
+#pm .pm-pulse{width:9px;height:9px;border-radius:50%;background:currentColor;animation:pmpulse 1.2s ease-in-out infinite}
+@keyframes pmpulse{0%,100%{opacity:.25}50%{opacity:1}}
+#pm .pm-term-hint{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.5}
+
+/* banners and settings */
+#pm .pm-banner{max-width:1200px;margin:0 auto 12px;padding:0 20px}
+#pm .pm-banner .in{background:var(--warnsoft);border:1px solid #fde68a;color:var(--warn);border-radius:12px;padding:12px 14px}
+#pm .pm-banner .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #fde68a;color:var(--ink)}
+#pm .pm-banner .row:first-of-type{border-top:0}
+#pm .pm-banner .row .amt{font-weight:700;font-variant-numeric:tabular-nums}
+#pm .pm-banner .row .sub{color:var(--muted);font-size:12.5px}
+#pm .pm-banner .row .btn{margin-left:auto}
+#pm .pm-sqtab .stat{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+#pm .pm-sqtab .rowin label{white-space:nowrap}
+#pm .pm-sqtab .rowin button{flex:0 0 auto}
+#pm .pm-sqtab .dev{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:7px 10px;margin-top:6px}
+#pm .pm-sqtab .dev b{flex:1;font-weight:600}
+#pm .pm-sqtab .rowin{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#pm .pm-sqtab .rowin input,#pm .pm-sqtab .rowin select{flex:1 1 200px;min-width:0;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;font-size:13.5px;background:#fff}
+#pm .pm-code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:30px;font-weight:700;letter-spacing:.18em;color:var(--brand);background:#fff;border:1px dashed var(--brand2);border-radius:10px;padding:10px 16px;display:inline-block;margin:8px 0}
+#pm .pm-ask-msg{white-space:pre-line;color:var(--ink2);font-size:14px}
+#pm .pm-sqh{font-size:14px;font-weight:650;color:var(--brand);margin:20px 0 6px}
+#pm .pm-sqprogs{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:8px}
+#pm .pm-sqprogs .pm-table td{padding:6px 12px;vertical-align:middle}
+#pm .pm-sqprogs select{width:100%;padding:5px 8px;border:1px solid var(--line2);border-radius:7px;font-size:13px;background:#fff}
+#pm .pm-sqprogs tr.chg td{background:#fffbeb}
+#pm .pm-sqloc{font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:10px 0 2px}
+#pm .pm-guide{margin-top:22px;border-top:1px solid var(--line);padding-top:4px}
+#pm .pm-guide details{border:1px solid var(--line);border-radius:10px;margin-top:8px;background:#fff}
+#pm .pm-guide summary{cursor:pointer;padding:10px 14px;font-weight:600;color:var(--ink)}
+#pm .pm-guide details[open] summary{border-bottom:1px solid var(--soft2)}
+#pm .pm-guide ol,#pm .pm-guide ul{margin:10px 0 6px;padding-left:34px;line-height:1.55;font-size:13.5px}
+#pm .pm-guide li{margin:3px 0}
+#pm .pm-guide p{margin:6px 14px 12px;font-size:13px;color:var(--muted);line-height:1.5}
+#pm .pm-secret{-webkit-text-security:disc;font-family:ui-monospace,Menlo,Consolas,monospace}
+#pm .pm-tok{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}
+#pm .pm-tok.ok{border-color:#bbf7d0;background:#f6fef9}
+#pm .pm-tok.bad{border-color:#fecaca;background:#fef6f6}
+#pm .pm-tok.none{border-color:#fde68a;background:#fffdf3}
+#pm .pm-tok .t{font-weight:650;display:flex;align-items:center;gap:8px}
+#pm .pm-tok .t .ic{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;color:#fff;background:var(--muted)}
+#pm .pm-tok.ok .t .ic{background:var(--good)}
+#pm .pm-tok.bad .t .ic{background:var(--bad)}
+#pm .pm-tok.none .t .ic{background:#d97706}
+#pm .pm-tok .l{font-size:13px;color:var(--ink2);margin-top:5px}
+#pm .pm-tok code{background:var(--soft2);border-radius:5px;padding:1px 6px;font-size:12.5px}
+#pm .pm-pick{border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:6px;max-height:240px;overflow:auto}
+#pm .pm-pick button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--soft2);background:#fff;padding:8px 12px;cursor:pointer;font-size:13px;color:var(--ink)}
+#pm .pm-pick button:hover{background:var(--brandsoft)}
+#pm .pm-pick button small{color:var(--muted);margin-left:6px}
+#pm .pm-chosen{display:inline-flex;align-items:center;gap:6px;background:var(--brandsoft);color:var(--brand);border-radius:8px;padding:5px 10px;font-size:13px;font-weight:600}
+#pm .pm-radios label{display:flex;gap:8px;align-items:flex-start;font-weight:normal;margin:6px 0;cursor:pointer;font-size:13.5px}
+#pm .pm-radios input{margin-top:3px}
+#pm .pm-subnav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+#pm .pm-subnav button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);background:#fff;color:var(--ink2);border-radius:999px;padding:6px 13px;font-size:13px;font-weight:600;cursor:pointer}
+#pm .pm-subnav button:hover{background:var(--soft)}
+#pm .pm-subnav button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+#pm .pm-sdot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;display:inline-block}
+#pm .pm-sdot.ok{background:#16a34a}
+#pm .pm-sdot.warn{background:#d97706}
+#pm .pm-subnav button.on .pm-sdot{box-shadow:0 0 0 2px #fff}
+#pm .pm-cnt{background:var(--soft2);color:var(--ink2);border-radius:999px;padding:0 7px;font-size:11.5px;line-height:18px}
+#pm .pm-subnav button.on .pm-cnt{background:rgba(255,255,255,.2);color:#fff}
+#pm .pm-pane .pm-sqh:first-child{margin-top:12px}
+#pm .pm-maplist{max-height:380px}
+#pm .pm-maplist tr.grp td{background:var(--soft);color:var(--muted);font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;padding:6px 12px}
+#pm .pm-warnline{color:var(--warn);background:var(--warnsoft);border-radius:8px;padding:7px 10px;margin-top:8px;font-size:12.5px}
+
+@media (max-width:768px){
+#pm .pm-top,#pm .pm-container,#pm .pm-banner{padding:0 12px}
+#pm .pm-topr{margin-left:0;width:100%}
+#pm .pm-tabs{width:100%}
+#pm .pm-tabs button{flex:1}
+#pm .pm-table{font-size:13px}
+#pm .pm-table th,#pm .pm-table td{padding:9px 10px}
+#pm .pm-btn-group{flex-direction:row;flex-wrap:wrap;min-width:0}
+#pm .pm-dialog{max-width:none}
+}
+</style>
+'''
+
+PM_JS = r'''<script>
+(function(){
+var PM = window.PM_BOOT || {};
+window.PM = PM;
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function money(n){ n = Number(n) || 0; return '$' + n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+window.pmEscHtml = esc;
+window.pmToast = function(msg, type){ showAlert(esc(msg), type || 'success'); };
+
+// One POST to this script. Resolves with the JSON answer; a non-JSON answer rejects.
+window.pmPost = function(fields){
+  var fd = new FormData();
+  for (var k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) fd.append(k, fields[k]);
+  return fetch(getPyScriptAddress(), {method:'POST', body:fd, credentials:'same-origin'})
+    .then(function(r){ return r.text(); })
+    .then(function(t){ try { return JSON.parse(t); } catch(e) { throw new Error('The server sent something unexpected. Try again, or reload the page.'); } });
+};
+
+// ---------------------------------------------------------------- in-page dialogs (instead of the browser's pop-ups)
+function dialog(o){
+  var m = document.getElementById('pmAsk');
+  m.querySelector('h3').textContent = o.title || 'Please confirm';
+  m.querySelector('.pm-ask-msg').textContent = o.msg || '';
+  var inp = m.querySelector('input');
+  inp.hidden = !o.input; inp.value = o.value || ''; inp.placeholder = o.placeholder || '';
+  var ok = m.querySelector('[data-ok]'), no = m.querySelector('[data-no]');
+  ok.textContent = o.ok || 'OK';
+  ok.className = 'btn ' + (o.danger ? 'btn-danger' : 'btn-primary');
+  no.hidden = !!o.noCancel;
+  function close(){ m.style.display = 'none'; ok.onclick = no.onclick = null; document.removeEventListener('keydown', key); }
+  function key(e){ if (e.key === 'Escape') { close(); } if (e.key === 'Enter' && m.style.display === 'flex') { e.preventDefault(); ok.click(); } }
+  ok.onclick = function(){ var v = inp.value; close(); if (o.onOk) o.onOk(v); };
+  no.onclick = function(){ close(); if (o.onNo) o.onNo(); };
+  m.style.display = 'flex';
+  document.addEventListener('keydown', key);
+  setTimeout(function(){ (o.input ? inp : ok).focus(); }, 30);
+}
+window.pmDialog = dialog;
+
+// pmAsk stands in for the browser confirm box without restructuring the function:
+// the first call shows the question and returns false; OK calls the function again,
+// and that second call gets true.
+var askPass = false;
+window.pmAsk = function(msg, fn, args, okLabel, danger){
+  if (askPass) { askPass = false; return true; }
+  dialog({msg: msg, ok: okLabel || 'OK', danger: danger, onOk: function(){
+    askPass = true;
+    try { fn.apply(null, Array.prototype.slice.call(args || [])); } finally { askPass = false; }
+  }});
+  return false;
+};
+window.pmNotice = function(msg, title){ dialog({title: title || 'Payment Manager', msg: msg, ok: 'OK', noCancel: true}); };
+
+// ---------------------------------------------------------------- moving between views without reloading the page
+function actionOf(url){ try { return new URL(url, location.href).searchParams.get('action') || ''; } catch(e) { return ''; } }
+function markTab(){
+  var a = actionOf(location.href), tab = '';
+  if (!a || a === 'programs' || a === 'divisions' || a === 'payers') tab = 'outstanding';
+  else if (a.indexOf('history_') === 0) tab = 'history';
+  else if (a === 'receipts') tab = 'receipts';
+  var bs = document.querySelectorAll('#pm .pm-tabs button');
+  for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i].getAttribute('data-tab') === tab);
+}
+window.pmCurrentProgram = function(){
+  try { return new URL(location.href).searchParams.get('ProgramID') || PM.program || ''; } catch(e) { return PM.program || ''; }
+};
+var navSeq = 0;
+window.pmGo = function(url, push){
+  var seq = ++navSeq;
+  showLoading();
+  fetch(url, {credentials:'same-origin'})
+    .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function(html){
+      if (seq !== navSeq) return;
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var v = doc.getElementById('pmView');
+      if (!v) { location.href = url; return; }
+      document.getElementById('pmView').innerHTML = v.innerHTML;
+      if (push !== false) history.pushState({pm: 1}, '', url);
+      markTab();
+      hideLoading();
+      window.scrollTo(0, 0);
+    })
+    .catch(function(){ location.href = url; });
+};
+window.addEventListener('popstate', function(e){ if (e.state && e.state.pm) pmGo(location.href, false); });
+try { history.replaceState({pm: 1}, '', location.href); } catch(e) {}
+
+// date-range forms in Payment History stay in place too
+document.addEventListener('submit', function(e){
+  var f = e.target;
+  if (!f || !f.closest || !f.closest('#pmView')) return;
+  if ((f.getAttribute('method') || 'get').toLowerCase() !== 'get') return;
+  e.preventDefault();
+  var qs = new URLSearchParams(new FormData(f)).toString();
+  pmGo(location.pathname + '?' + qs);
+});
+
+// search boxes keep working after a view is swapped in
+document.addEventListener('input', function(e){
+  var id = e.target && e.target.id, table = null;
+  if (id === 'searchInput') table = document.getElementById('payersTable');
+  else if (id === 'transactionSearch') table = document.getElementById('transactionsTable');
+  if (!table) return;
+  var f = e.target.value.toLowerCase(), rows = table.querySelectorAll('tbody tr');
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (r.classList.contains('pm-charge-row') || r.classList.contains('pm-org-group-header')) continue;
+    r.style.display = r.textContent.toLowerCase().indexOf(f) > -1 ? '' : 'none';
+  }
+});
+
+// ---------------------------------------------------------------- Record payment: check, cash, or card on the Square Terminal
+var term = {active: false, id: null, timer: null, started: 0, amount: 0, who: '', fails: 0};
+
+function payType(){ var el = document.querySelector('input[name="PaymentType"]:checked'); return el ? el.value : 'CHK|'; }
+var termFor = {org: null, data: null};
+function loadTerminals(){
+  var org = document.getElementById('modal-org').value, sel = document.getElementById('pmTermDevice'),
+      where = document.getElementById('pmTermWhere'), btn = document.getElementById('pmPaySubmit');
+  if (termFor.org === org && termFor.data) { fillTerminals(termFor.data); return; }
+  sel.innerHTML = '<option value="">Loading</option>'; sel.disabled = true; btn.disabled = true; where.textContent = '';
+  pmPost({action: 'sq_terminals_for', PaymentOrg: org}).then(function(d){
+    if (document.getElementById('modal-org').value !== org) return;
+    if (!d.success) { where.className = 'pm-warnline'; where.textContent = d.message || 'Could not load the Terminals.'; sel.innerHTML = ''; return; }
+    termFor = {org: org, data: d};
+    fillTerminals(d);
+  }).catch(function(e){ where.className = 'pm-warnline'; where.textContent = e.message; sel.innerHTML = ''; });
+}
+function myTerminal(){ try { return localStorage.getItem('pmMyTerminal') || ''; } catch(e) { return ''; } }
+function fillTerminals(d){
+  var sel = document.getElementById('pmTermDevice'), where = document.getElementById('pmTermWhere'),
+      btn = document.getElementById('pmPaySubmit'), last = '', mine = myTerminal();
+  try { last = localStorage.getItem('pmTermDevice') || ''; } catch(e) {}
+  if (mine && (d.devices || []).some(function(x){ return x.id === mine; })) last = mine;
+  sel.innerHTML = '';
+  (d.devices || []).forEach(function(x){
+    var o = document.createElement('option'); o.value = x.id; o.textContent = x.name + (x.busy ? ' (busy)' : ''); if (x.id === last) o.selected = true; sel.appendChild(o);
+  });
+  var ok = (d.devices || []).length > 0;
+  sel.disabled = !ok;
+  function note(){
+    if (!ok) { where.className = 'pm-warnline'; where.textContent = d.message || 'No Terminal can take this payment.'; return; }
+    var cur = (d.devices || []).filter(function(x){ return x.id === sel.value; })[0];
+    if (cur && cur.busy) {
+      // another computer is using it; starting a payment checks again and refuses while it is busy
+      where.className = 'pm-warnline';
+      where.textContent = cur.name + ' is ' + cur.busy + '. Finish or cancel that one on the Terminal, or pick another Terminal.';
+      return;
+    }
+    where.className = 'pm-help'; where.textContent = 'Paid into ' + d.location_name + ' in Square (the location for ' + d.program_name + ').';
+    if (mine && sel.value !== mine && !(d.devices || []).some(function(x){ return x.id === mine; })) where.textContent += ' This computer\'s Terminal is at another location, so pick one here.';
+  }
+  sel.onchange = note;
+  note();
+  var il = document.getElementById('pmItemLine'), pick = document.getElementById('pmItemPick');
+  pick.hidden = true; pick.innerHTML = '';
+  var needItem = d.item_why === 'require';
+  if (d.item) { il.className = 'pm-help'; il.innerHTML = 'Rung up in Square as <b>' + esc(d.item.label) + '</b>' + (d.item_why === 'default' ? ' (the default item)' : '') + '.'; }
+  else if (needItem) { il.className = 'pm-warnline'; il.textContent = d.item_message; }
+  else { il.className = 'pm-help'; il.textContent = 'No Square item; Square shows it as a custom amount.'; }
+  if (d.admin && (needItem || d.item_why !== 'involvement')) {
+    var a = document.createElement('a'); a.href = 'javascript:void(0)'; a.textContent = needItem ? ' Choose an item' : ' Give this involvement its own item';
+    a.onclick = function(){ openItemPick(); }; il.appendChild(a);
+  }
+  if (payType() === 'SQR|') btn.disabled = !ok || needItem;
+}
+function openItemPick(){
+  var pick = document.getElementById('pmItemPick'), org = document.getElementById('modal-org').value;
+  pick.hidden = false;
+  itemPicker(pick, 'Find the Square item', function(it){
+    pmPost({action: 'sq_item_map', PaymentOrg: org, item_json: JSON.stringify(it)}).then(function(d){
+      if (!d.success) { pmNotice(d.message); return; }
+      pmToast('Item saved for this involvement.');
+      termFor = {org: null, data: null}; loadTerminals();
+    }).catch(function(e){ pmNotice(e.message); });
+  }, true);
+}
+// a small search-and-pick box: Square items or TouchPoint involvements
+function picker(box, action, placeholder, row, onPick, focus){
+  box.innerHTML = '<div class="rowin" style="margin-top:6px"><input type="text" placeholder="' + esc(placeholder) + '"><button type="button" class="btn btn-sm">Find</button></div><div class="pm-pick" hidden></div>';
+  var inp = box.querySelector('input'), btn = box.querySelector('button'), list = box.querySelector('.pm-pick');
+  function find(){
+    btn.disabled = true;
+    pmPost({action: action, q: inp.value.trim()}).then(function(d){
+      btn.disabled = false;
+      if (!d.success) { pmNotice(d.message); return; }
+      var rows = d.items || d.orgs || [];
+      list.hidden = false;
+      list.innerHTML = rows.length ? '' : '<div class="pm-help" style="padding:8px 12px;margin:0">Nothing found.</div>';
+      rows.forEach(function(r){
+        var b = document.createElement('button'); b.type = 'button'; b.innerHTML = row(r);
+        b.onclick = function(){ list.hidden = true; onPick(r); }; list.appendChild(b);
+      });
+    }).catch(function(e){ btn.disabled = false; pmNotice(e.message); });
+  }
+  btn.onclick = find;
+  inp.onkeydown = function(e){ if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); find(); } };
+  if (focus) setTimeout(function(){ inp.focus(); }, 30);
+}
+function itemRow(r){ return esc(r.label) + '<small>' + (r.pricing === 'variable' ? 'variable price' : 'set price ' + money((r.price || 0) / 100)) + (r.sku ? ' &middot; ' + esc(r.sku) : '') + '</small>'; }
+function itemPicker(box, placeholder, onPick, focus){ picker(box, 'sq_items', placeholder, itemRow, onPick, focus); }
+window.pmItemPicker = itemPicker;
+window.pmPayTypeChanged = function(){
+  var t = payType(), card = t === 'SQR|';
+  document.getElementById('pmTermRow').hidden = !card;
+  document.getElementById('pmPaySubmit').disabled = false;
+  if (card) loadTerminals();
+  document.getElementById('pmDescLbl').textContent = t === 'CHK|' ? 'Check number or note' : (card ? 'Note (optional)' : 'Note');
+  document.getElementById('PaymentDescription').placeholder = t === 'CHK|' ? 'Check #1234' : (card ? 'What the payment is for' : 'Cash at the desk');
+  document.getElementById('pmPaySubmit').textContent = card ? 'Send to the Terminal' : 'Record payment';
+  document.getElementById('pmCardHelp').hidden = !card;
+};
+document.addEventListener('change', function(e){ if (e.target && e.target.name === 'PaymentType') pmPayTypeChanged(); });
+
+window.pmPayReset = function(){
+  var ready = !!(PM.sq && PM.sq.ready);
+  document.getElementById('pmPayCardOpt').hidden = !ready;
+  document.getElementById('pmPayForm').hidden = false;
+  document.getElementById('pmTermWait').hidden = true;
+  document.getElementById('PaymentDescription').value = '';
+  var chk = document.querySelector('input[name="PaymentType"][value="CHK|"]'); if (chk) chk.checked = true;
+  pmPayTypeChanged();
+  setTimeout(function(){ var a = document.getElementById('PaidAmount'); if (a) { a.focus(); a.select(); } }, 50);
+};
+
+function termShow(state, cls, hint, buttons){
+  var s = document.getElementById('pmTermState');
+  s.className = 'pm-term-state' + (cls ? ' ' + cls : '');
+  s.innerHTML = (cls ? '' : '<span class="pm-pulse"></span>') + esc(state);
+  document.getElementById('pmTermHint').textContent = hint || '';
+  document.getElementById('pmTermCancel').hidden = buttons !== 'wait';
+  document.getElementById('pmTermDone').hidden = buttons !== 'done';
+  document.getElementById('pmTermAgain').hidden = buttons !== 'again';
+}
+
+window.pmTermStart = function(pid, oid, name, desc, amount){
+  if (term.active || term.starting) return;   // Enter or a double click must never send a second charge
+  var amt = Number(amount);
+  if (!(amt > 0)) { pmToast('Enter the amount to charge.', 'warning'); return; }
+  var dev = document.getElementById('pmTermDevice');
+  if (!dev.value) { pmToast('Pick a Terminal.', 'warning'); return; }
+  try { localStorage.setItem('pmTermDevice', dev.value); } catch(e) {}
+  var btn = document.getElementById('pmPaySubmit'); btn.disabled = true; term.starting = true;
+  pmPost({action: 'sq_checkout_start', pid: pid, PaymentOrg: oid, PaidAmount: amt.toFixed(2),
+          PaymentDescription: desc, device_id: dev.value})
+    .then(function(d){
+      btn.disabled = false; term.starting = false;
+      if (!d.success) {
+        pmNotice(d.message || 'The Terminal could not start the payment.');
+        if (d.busy) { termFor = {org: null, data: null}; loadTerminals(); }   // show which Terminals are busy now
+        return;
+      }
+      term = {active: true, id: d.checkout_id, timer: null, started: Date.now(), amount: d.amount, who: name, fails: 0,
+              device: d.device_name, retry: {pid: pid, oid: oid, name: name, desc: desc, amount: amount}};
+      document.getElementById('pmPayForm').hidden = true;
+      document.getElementById('pmTermWait').hidden = false;
+      document.getElementById('pmTermAmt').textContent = money(d.amount);
+      document.getElementById('pmTermWho').textContent = name;
+      termShow('Sending to ' + d.device_name, '', 'The amount will show on the Terminal in a moment.', 'wait');
+      termPoll(1500);
+    })
+    .catch(function(e){ btn.disabled = false; term.starting = false; pmNotice(e.message); });
+};
+
+function termPoll(wait){
+  clearTimeout(term.timer);
+  term.timer = setTimeout(function(){
+    if (!term.active) return;
+    pmPost({action: 'sq_checkout_status', checkout_id: term.id, pid: term.retry.pid, PaymentOrg: term.retry.oid}).then(termHandle).catch(function(){
+      term.fails++;
+      termShow('Checking with Square', 'warn', 'The connection hiccuped. Still checking; the payment is safe either way.', 'wait');
+      termPoll(Math.min(10000, 2000 * term.fails));
+    });
+  }, wait || 2000);
+}
+
+function termHandle(d){
+  if (!term.active) return;
+  term.fails = 0;
+  if (!d.success) { termShow('Checking with Square', 'warn', d.message || '', 'wait'); termPoll(4000); return; }
+  var st = d.status;
+  if (st === 'COMPLETED') {
+    if (d.recorded) {
+      term.active = false;
+      termShow('Paid and recorded', 'ok', (d.card ? d.card + '. ' : '') + 'The receipt email is on its way.', 'done');
+      return;
+    }
+    if (!d.final) { termShow('Paid, recording it', '', d.message || '', 'wait'); termPoll(2500); return; }
+    term.active = false;
+    termShow('Paid on Square, not recorded', 'bad', (d.message || '') + ' It will show at the top of Payment Manager under "paid but not recorded".', 'done');
+    return;
+  }
+  if (st === 'CANCELED') { term.active = false; termShow('Not paid', 'bad', d.message || 'The payment was canceled.', 'again'); return; }
+  if (st === 'CANCEL_REQUESTED') { termShow('Canceling', 'warn', 'If the card was already tapped, the payment is still recorded.', 'wait'); termPoll(2000); return; }
+  if (st === 'IN_PROGRESS') termShow('Waiting for the card', '', 'Tap, insert or swipe on ' + (term.device || 'the Terminal') + '.', 'wait');
+  else termShow('Sending to ' + (term.device || 'the Terminal'), '', 'The amount will show on the Terminal in a moment.', 'wait');
+  if (Date.now() - term.started > 8 * 60 * 1000) {
+    term.active = false;
+    termShow('Stopped checking', 'warn', 'If it was paid, it will show at the top of Payment Manager under "paid but not recorded".', 'done');
+    return;
+  }
+  termPoll(2000);
+}
+
+window.pmTermCancel = function(){
+  if (!term.active) return;
+  termShow('Canceling', 'warn', '', 'wait');
+  pmPost({action: 'sq_checkout_cancel', checkout_id: term.id, pid: term.retry.pid, PaymentOrg: term.retry.oid})
+    .then(function(d){ if (!d.success) pmToast(d.message, 'warning'); termPoll(1200); })
+    .catch(function(){ termPoll(2000); });
+};
+window.pmTermDone = function(){
+  document.getElementById('paymentModal').style.display = 'none';
+  refreshData();
+};
+window.pmTermAgain = function(){
+  document.getElementById('pmTermWait').hidden = true;
+  document.getElementById('pmPayForm').hidden = false;
+};
+window.pmTermBusy = function(){ return term.active; };
+
+// ---------------------------------------------------------------- Square payments Square took but TouchPoint does not have
+function renderUnrecorded(items, refunds){
+  var box = document.getElementById('pmSqBanner');
+  items = items || []; refunds = refunds || [];
+  if (!items.length && !refunds.length) { box.innerHTML = ''; return; }
+  function when(w){ return w ? new Date(w).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : ''; }
+  var h = '';
+  if (items.length) {
+    h += '<div class="pm-banner" data-kind="pay"><div class="in"><strong>' + (items.length === 1 ? '1 Square Terminal payment was' : items.length + ' Square Terminal payments were') +
+         ' paid but not recorded in TouchPoint.</strong> Recording adds it to their balance and emails the receipt.';
+    items.forEach(function(it){
+      h += '<div class="row"><span class="amt">' + money(it.amount) + '</span><span>' + esc(it.name) + '</span><span class="sub">' + esc(it.org) +
+           (when(it.when) ? ' &middot; ' + esc(when(it.when)) : '') + (it.note ? ' &middot; ' + esc(it.note) : '') +
+           '</span><button class="btn btn-sm btn-primary" data-co="' + esc(it.checkout_id) + '">Record now</button></div>';
+    });
+    h += '</div></div>';
+  }
+  if (refunds.length) {
+    h += '<div class="pm-banner" data-kind="ref"><div class="in"><strong>' + (refunds.length === 1 ? '1 Square refund is' : refunds.length + ' Square refunds are') +
+         ' not in TouchPoint yet.</strong> The card was refunded in Square (perhaps in the Square Dashboard) for a payment TouchPoint has. ' +
+         (PM.canRefund ? 'Record it so their balance and history match: choose whether they owe it again or their balance stays where it is.' : 'Ask someone with the Finance role to record it.');
+    refunds.forEach(function(it){
+      h += '<div class="row"><span class="amt">' + money(it.amount) + '</span><span>' + esc(it.name) + '</span><span class="sub">' + esc(it.org) +
+           (when(it.when) ? ' &middot; refunded ' + esc(when(it.when)) : '') + (it.reason ? ' &middot; ' + esc(it.reason) : '') +
+           (it.tx ? ' &middot; <a href="javascript:void(0)" onclick="pmSqRefund(' + Number(it.tx) + ')">the ' + esc(it.paid_date || '') + ' card payment</a>' : '') + '</span>' +
+           (PM.canRefund ? '<button class="btn btn-sm btn-secondary" data-ref="' + esc(it.refund_id) + '" data-mode="owe">They owe it again</button>' +
+                           '<button class="btn btn-sm btn-primary" data-ref="' + esc(it.refund_id) + '" data-mode="zero" style="margin-left:6px">Keep their balance</button>' : '') +
+           '</div>';
+    });
+    h += '</div></div>';
+  }
+  box.innerHTML = h;
+  function gone(b){ var row = b.closest('.row'), ban = b.closest('.pm-banner'); row.parentNode.removeChild(row); if (!ban.querySelector('.row')) ban.parentNode.removeChild(ban); }
+  var bs = box.querySelectorAll('button[data-co]');
+  for (var i = 0; i < bs.length; i++) bs[i].onclick = function(){
+    var b = this; b.disabled = true; b.textContent = 'Recording';
+    pmPost({action: 'sq_checkout_status', checkout_id: b.getAttribute('data-co')}).then(function(d){
+      if (d.success && d.recorded) { pmToast('Recorded.'); gone(b); }
+      else { b.disabled = false; b.textContent = 'Record now'; pmNotice(d.message || 'Not recorded.'); }
+    }).catch(function(e){ b.disabled = false; b.textContent = 'Record now'; pmNotice(e.message); });
+  };
+  var rs = box.querySelectorAll('button[data-ref]');
+  for (var j = 0; j < rs.length; j++) rs[j].onclick = function(){
+    var b = this, mode = b.getAttribute('data-mode');
+    dialog({title: 'Record this refund?', msg: mode === 'owe'
+              ? 'A refund line goes in their payment history and the amount goes back on their balance.'
+              : 'A refund line goes in their payment history, and a second line reduces the fee by the same amount, so their balance stays where it is.',
+            ok: 'Record it', onOk: function(){
+      var row = b.closest('.row'), btns = row.querySelectorAll('button'); for (var k = 0; k < btns.length; k++) btns[k].disabled = true;
+      pmPost({action: 'sq_refund_record', refund_id: b.getAttribute('data-ref'), mode: mode}).then(function(d){
+        if (!d.success) { for (var k = 0; k < btns.length; k++) btns[k].disabled = false; pmNotice(d.message || 'Not recorded.'); return; }
+        if (d.warning) pmNotice(d.warning); else pmToast(d.already ? 'It was already recorded.' : 'Recorded. Their balance is now ' + money(d.balance || 0) + '.');
+        PM.sqUnrec = (PM.sqUnrec || []).filter(function(x){ return x.refund_id !== b.getAttribute('data-ref'); });
+        gone(b);
+      }).catch(function(e){ for (var k = 0; k < btns.length; k++) btns[k].disabled = false; pmNotice(e.message); });
+    }});
+  };
+}
+function checkUnrecorded(){
+  if (!(PM.sq && PM.sq.ready)) return;
+  pmPost({action: 'sq_unrecorded'}).then(function(d){ if (d.success) { PM.sqUnrec = d.refunds || []; renderUnrecorded(d.items, d.refunds); } }).catch(function(){});
+}
+
+// A line under the payer in Receipts that ties a Square payment to its refunds, and a refund to its payment.
+window.pmSqRowNote = function(r){
+  var css = 'margin-top:4px;font-size:11px;border-radius:6px;padding:2px 7px;display:inline-block;';
+  if (r.paymentType === 'Card (Square)') {
+    var out = '', tx = Number(r.txNum) || 0;
+    var waiting = (PM.sqUnrec || []).filter(function(x){ return Number(x.tx) === tx; });
+    if (waiting.length) {
+      var w = waiting.reduce(function(a, x){ return a + (Number(x.amount) || 0); }, 0);
+      out += '<div style="' + css + 'background:#fef3c7;color:#92400e;">Refunded ' + money(w) + ' in Square, not in TouchPoint yet' +
+             (PM.canRefund ? ' &middot; <a href="javascript:void(0)" onclick="pmSqRefund(' + tx + ')">Record it</a>' : '') + '</div>';
+    }
+    if (r.refundedTP > 0) {
+      out += '<div style="' + css + 'background:#fde8e8;color:#a8071a;">' +
+             (r.refundedTP >= Number(r.amount) - 0.001 ? 'Refunded in full' : 'Refunded ' + money(r.refundedTP)) + '</div>';
+    }
+    return out ? '<div>' + out + '</div>' : '';
+  }
+  if (r.paymentType === 'Square Refund' && r.refundOf) {
+    return '<div><div style="' + css + 'background:#eef2ff;color:#3730a3;">Refund of the ' + esc(r.refundOf.date) + ' card payment</div></div>';
+  }
+  return '';
+};
+
+// ---------------------------------------------------------------- Refunding a Square card payment (Finance, FinanceAdmin, Admin)
+// From Receipts: some or all of a card payment goes back to the card through Square, then
+// TouchPoint gets a refund line (with the reason and who did it) and, if their balance should
+// stay where it is, a second line reducing the fee by the same amount.
+window.pmSqRefundBtn = function(r){
+  if (!PM.canRefund || r.paymentType !== 'Card (Square)' || !r.txNum || !(Number(r.amount) > 0)) return '';
+  return ' <button type="button" class="btn btn-sm btn-danger" onclick="pmSqRefund(' + Number(r.txNum) + ')" style="padding:3px 8px;font-size:11px;" title="Send some or all of this card payment back to the card through Square">Refund</button>';
+};
+function refundKey(){
+  try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch(e) {}
+  var s = ''; for (var i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16); return s;
+}
+function refundBox(){
+  var m = document.getElementById('pmRefund');
+  if (m) return m;
+  m = document.createElement('div'); m.id = 'pmRefund'; m.className = 'pm-modal';
+  m.innerHTML = '<div class="pm-dialog" role="dialog" aria-modal="true" aria-labelledby="pmRefTitle"><div class="pm-dhead"><h3 id="pmRefTitle">Refund a card payment</h3>' +
+                '<button type="button" class="pm-x" aria-label="Close">&times;</button></div><div class="pm-dbody" id="pmRefBody"></div></div>';
+  (document.getElementById('pm') || document.body).appendChild(m);
+  m.querySelector('.pm-x').onclick = function(){ if (!m.busy) m.style.display = 'none'; };
+  return m;
+}
+window.pmSqRefund = function(txNum){
+  var m = refundBox(), body = document.getElementById('pmRefBody');
+  m.busy = false; m.style.display = 'flex';
+  body.innerHTML = '<div class="pm-help">Checking the payment with Square...</div>';
+  pmPost({action: 'sq_refund_info', tx: txNum}).then(function(d){
+    if (!d.success) { body.innerHTML = '<div class="pm-warnline">' + esc(d.message || 'Could not load the payment.') + '</div>'; return; }
+    drawRefund(m, body, d);
+  }).catch(function(e){ body.innerHTML = '<div class="pm-warnline">' + esc(e.message) + '</div>'; });
+};
+function drawRefund(m, body, d){
+  var key = refundKey(), sent = null, bal = Number(d.balance) || 0;
+  function close(){ m.style.display = 'none'; }
+  var h = '<div class="pm-payer"><div><div class="pm-payer-name">' + esc(d.name) + '</div><div class="pm-help" style="margin:0">' + esc(d.org) + '</div></div>' +
+          '<div class="pm-payer-due">Owes <span>' + money(bal) + '</span></div></div>' +
+          '<div class="pm-help">Paid ' + money(d.paid) + ' by ' + esc(d.card || 'card') + ' on ' + esc(d.date) + '.' +
+          (d.refunded > 0 ? ' Square has already refunded ' + money(d.refunded) + ' of it.' : '') + '</div>';
+  if ((d.earlier || []).length) h += '<div class="pm-help">Earlier refunds: ' + d.earlier.map(function(x){ return esc(x.date) + ' ' + money(x.amount); }).join(', ') + '</div>';
+  // refunds Square made on this payment (the Square Dashboard, say) that TouchPoint has no line for
+  if ((d.unrecorded || []).length) {
+    h += '<div class="pm-warnline"><b>Refunded in Square, not in TouchPoint yet.</b> ' +
+         (d.member ? 'Record it so their balance and history match Square.' : 'Add them back to the involvement first, then record it here.');
+    d.unrecorded.forEach(function(u){
+      h += '<div class="pm-unrec"><span><b>' + money(u.amount) + '</b>' + (u.when ? ' on ' + esc(new Date(u.when).toLocaleDateString()) : '') +
+           (u.reason ? ' &middot; ' + esc(u.reason) : '') + '</span>' +
+           (d.member ? '<span><button type="button" class="btn btn-sm btn-secondary" data-rec="' + esc(u.refund_id) + '" data-mode="owe">They owe it again</button> ' +
+                       '<button type="button" class="btn btn-sm btn-primary" data-rec="' + esc(u.refund_id) + '" data-mode="zero">Keep their balance</button></span>' : '') +
+           '</div>';
+    });
+    h += '</div>';
+  }
+  function wireUnrec(){
+    var bs = body.querySelectorAll('button[data-rec]');
+    for (var i = 0; i < bs.length; i++) bs[i].onclick = function(){
+      var b = this, mode = b.getAttribute('data-mode');
+      dialog({title: 'Record this refund?', ok: 'Record it', msg: mode === 'owe'
+                ? 'A refund line goes in their payment history and the amount goes back on their balance.'
+                : 'A refund line goes in their payment history, and a second line reduces the fee by the same amount, so their balance stays where it is.',
+              onOk: function(){
+        var all = body.querySelectorAll('button[data-rec]'); for (var k = 0; k < all.length; k++) all[k].disabled = true;
+        pmPost({action: 'sq_refund_record', refund_id: b.getAttribute('data-rec'), mode: mode}).then(function(r){
+          if (!r.success) { for (var k = 0; k < all.length; k++) all[k].disabled = false; pmNotice(r.message || 'Not recorded.'); return; }
+          if (r.warning) pmNotice(r.warning); else pmToast(r.already ? 'It was already recorded.' : 'Recorded. Their balance is now ' + money(r.balance || 0) + '.');
+          checkUnrecorded();
+          pmSqRefund(d.tx);   // show the payment as it is now
+        }).catch(function(e){ for (var k = 0; k < all.length; k++) all[k].disabled = false; pmNotice(e.message); });
+      }});
+    };
+  }
+  if (!d.can) {
+    body.innerHTML = h + '<div class="pm-warnline">' + esc(d.why) + '</div><div class="pm-dfoot"><button type="button" class="btn btn-secondary" data-close>Close</button></div>';
+    body.querySelector('[data-close]').onclick = close;
+    wireUnrec();
+    return;
+  }
+  h += '<div class="pm-field"><label class="pm-lbl" for="pmRefAmt">Amount to refund (up to ' + money(d.remaining) + ')</label>' +
+       '<div class="pm-money"><span>$</span><input type="text" id="pmRefAmt" inputmode="decimal" value="' + Number(d.remaining).toFixed(2) + '"></div></div>' +
+       '<div class="pm-field"><label class="pm-lbl" for="pmRefWhy">Reason (goes in their payment history and on the refund receipt)</label>' +
+       '<input type="text" id="pmRefWhy" maxlength="120" placeholder="Trip canceled, paid twice, ..."></div>' +
+       '<div class="pm-field"><span class="pm-lbl">Their balance after the refund</span>' +
+       '<label class="pm-refopt"><input type="radio" name="pmRefMode" value="owe"><span><b>They owe it again.</b> <span id="pmRefOwe"></span></span></label>' +
+       '<label class="pm-refopt"><input type="radio" name="pmRefMode" value="zero"><span><b>Keep their balance at ' + money(bal) + '.</b> ' +
+       'The fee is reduced by the same amount, on its own line in their history.</span></label></div>' +
+       '<div class="pm-help">Square sends the money back to the card, and that cannot be undone. TouchPoint keeps a line for the refund with the reason and your name.</div>' +
+       '<div class="pm-dfoot"><button type="button" class="btn btn-secondary" data-close>Cancel</button><button type="button" class="btn btn-danger" id="pmRefGo">Refund</button></div>';
+  body.innerHTML = h;
+  wireUnrec();
+  var amt = document.getElementById('pmRefAmt'), go = document.getElementById('pmRefGo'), owe = document.getElementById('pmRefOwe'), why = document.getElementById('pmRefWhy');
+  function val(){ return Math.round((Number(String(amt.value).replace(/[$,\s]/g, '')) || 0) * 100) / 100; }
+  function upd(){
+    var a = val();
+    owe.textContent = 'Their balance goes from ' + money(bal) + ' to ' + money(bal + a) + '.';
+    go.textContent = a > 0 ? 'Refund ' + money(a) : 'Refund';
+  }
+  amt.oninput = upd; upd();
+  body.querySelector('[data-close]').onclick = close;
+  go.onclick = function(){
+    var a = val(), reason = why.value.trim(), pick = body.querySelector('input[name="pmRefMode"]:checked'), mode = pick ? pick.value : '';
+    if (!(a > 0)) { pmToast('Enter the amount to refund.', 'warning'); amt.focus(); return; }
+    if (a > Number(d.remaining) + 0.001) { pmToast('You can refund up to ' + money(d.remaining) + '.', 'warning'); amt.focus(); return; }
+    if (!reason) { pmToast('Say why it is being refunded.', 'warning'); why.focus(); return; }
+    if (!mode) { pmToast('Choose what happens to their balance.', 'warning'); return; }
+    dialog({title: 'Refund ' + money(a) + '?', danger: true, ok: 'Refund ' + money(a),
+            msg: 'Square sends ' + money(a) + ' back to ' + (d.card || 'the card') + ' for ' + d.name + '. This cannot be undone.\n\n' +
+                 (mode === 'owe' ? 'They will owe ' + money(bal + a) + '.' : 'Their balance stays at ' + money(bal) + '.'),
+            onOk: function(){
+      // The same refund is never sent twice: a retry of the same amount and reason reuses the
+      // key, so Square answers with the refund it already made. A changed one gets a new key.
+      if (sent && (sent.a !== a || sent.r !== reason)) key = refundKey();
+      sent = {a: a, r: reason};
+      m.busy = true; go.disabled = true; go.textContent = 'Refunding...';
+      pmPost({action: 'sq_refund', tx: d.tx, amount: a.toFixed(2), reason: reason, mode: mode, key: key}).then(function(r){
+        m.busy = false;
+        if (!r.success) { go.disabled = false; upd(); pmNotice(r.message || 'The refund did not go through.'); if (r.refunded) checkUnrecorded(); return; }
+        body.innerHTML = '<div class="pm-term"><div class="pm-term-amt">' + money(r.amount) + '</div><div class="pm-term-who">' + esc(r.name) + '</div>' +
+          '<div class="pm-term-state ok">Refunded' + (r.status === 'PENDING' ? ', Square is finishing it' : '') + '</div>' +
+          '<div class="pm-term-hint">' + (r.card ? 'Back to ' + esc(r.card) + '. ' : '') + 'Their balance is now ' + money(r.balance || 0) + '.' +
+          (r.warning ? '<br><b>' + esc(r.warning) + '</b>' : '') + '</div></div>' +
+          '<div class="pm-dfoot"><button type="button" class="btn btn-primary" data-close>Done</button></div>';
+        body.querySelector('[data-close]').onclick = close;
+      }).catch(function(e){
+        m.busy = false; go.disabled = false; upd();
+        pmNotice(e.message + ' If you are not sure it went through, press Refund again: the same refund is never sent twice from this window.');
+      });
+    }});
+  };
+}
+
+// ---------------------------------------------------------------- Square Terminal setup (inside Settings)
+var pairTimer = null;
+function sqChip(){
+  var c = document.getElementById('pmTermChip'); if (!c) return;
+  var s = PM.sq || {};
+  if (s.ready) {
+    var mine = myTerminal(), md = (s.devices || []).filter(function(d){ return d.id === mine; })[0];
+    c.hidden = false; c.className = 'pm-chip'; c.style.cursor = 'pointer';
+    c.innerHTML = '<span class="pm-dot"></span>' + (md ? 'Terminal: ' + esc(md.name) : 'Square Terminal');
+    c.title = 'Square Terminal setup and this computer\'s Terminal';
+    c.onclick = function(){ openSettings('square'); };
+  }
+  else c.hidden = true;
+}
+function sqApply(d){
+  PM.sq = {token: d.token, locations: d.locations || [], default_location: d.default_location || '', programs: d.programs || {},
+           program_list: d.program_list || (PM.sq && PM.sq.program_list) || [], devices: d.devices || [],
+           pending: d.pending, ready: d.ready, admin: d.admin, token_last4: d.token_last4, token_saved: d.token_saved || {},
+           check: d.check || {}, item_rule: d.item_rule, default_item: d.default_item, item_map: d.item_map || []};
+  termFor = {org: null, data: null};
+  sqChip();
+  pmSqRenderSettings();
+}
+window.pmSetTab = function(tab){
+  var sq = tab === 'square';
+  document.getElementById('pmSetEmail').hidden = sq;
+  document.getElementById('pmSetSquare').hidden = !sq;
+  document.getElementById('pmSetFootEmail').style.display = sq ? 'none' : 'flex';
+  document.getElementById('pmSetFootSq').style.display = sq ? 'flex' : 'none';
+  var bs = document.querySelectorAll('#pmSettingsModal [data-set]');
+  for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i].getAttribute('data-set') === tab);
+  if (sq) {
+    sqPane = null;
+    sqChecking = true;
+    pmSqRenderSettings();
+    pmPost({action: 'sq_check'}).then(function(d){ sqChecking = false; if (d.success) sqApply(d); else pmSqRenderSettings(); })
+      .catch(function(){ sqChecking = false; pmSqRenderSettings(); });
+  }
+};
+var sqChecking = false, sqReplacing = false, newItem = {org: null, item: null}, sqPane = null, itemFilter = '', itemShowAll = false;
+// Show the chosen section, and below it only that section's how-to (all of them in Guide).
+var GUIDE_FOR = {connect: ['token'], locations: ['locations'], items: ['items'], terminals: ['terminal', 'payment']};
+function showPane(){
+  var ps = document.querySelectorAll('#pmSqSettings .pm-pane');
+  for (var i = 0; i < ps.length; i++) ps[i].hidden = ps[i].getAttribute('data-pane') !== sqPane;
+  var all = sqPane === 'guide', keys = GUIDE_FOR[sqPane] || [];
+  var ds = document.querySelectorAll('#pmSetSquare .pm-guide details');
+  for (var j = 0; j < ds.length; j++) {
+    var k = ds[j].getAttribute('data-guide');
+    ds[j].hidden = !(all || keys.indexOf(k) > -1);
+    if (all) ds[j].open = false;
+  }
+  var gh = document.getElementById('pmGuideHead');
+  if (gh) gh.textContent = all ? 'Step by step' : 'How to';
+}
+window.pmSqRenderSettings = function(){
+  var box = document.getElementById('pmSqSettings'); if (!box) return;
+  var s = PM.sq || {}, admin = !!s.admin, h = '', locs = s.locations || [], devs = s.devices || [];
+  var dis = admin ? '' : ' disabled';
+  function chip(on, txt){ return '<span class="pm-chip' + (on ? '' : ' off') + '"><span class="pm-dot"></span>' + esc(txt) + '</span>'; }
+  function locName(id){ for (var i = 0; i < locs.length; i++) if (locs[i].id === id) return locs[i].name; return ''; }
+  function opt(v, t, sel){ return '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(t) + '</option>'; }
+  var ck0 = s.check || {}, im0 = s.item_map || [];
+  var connOk = !!(s.token && ck0.ok);
+  var locOk = !!(s.default_location || Object.keys(s.programs || {}).some(function(k){ return s.programs[k] !== 'none'; }));
+  var panes = [
+    {k: 'connect', t: 'Connect', st: connOk ? 'ok' : 'warn',
+     tip: !s.token ? 'No access token yet' : (ck0.ok ? 'Connected to Square' : (ck0.ok === false ? 'Square refused the token' : 'Not checked yet'))},
+    {k: 'locations', t: 'Locations', n: locs.length, st: !connOk ? '' : (locOk ? 'ok' : 'warn'),
+     tip: locOk ? 'Programs are matched to Square locations' : 'No program has a Square location yet'},
+    {k: 'items', t: 'Items', n: im0.length, st: (im0.length || (s.item_rule === 'default' && s.default_item)) ? 'ok' : '',
+     tip: 'Optional: Square items by involvement'},
+    {k: 'terminals', t: 'Terminals', n: devs.length, st: devs.length ? 'ok' : (connOk ? 'warn' : ''),
+     tip: devs.length ? devs.length + ' paired' : 'No Terminal paired yet'},
+    {k: 'guide', t: 'Guide', st: null, tip: 'Step-by-step instructions'}];
+  if (!sqPane) {
+    var firstWarn = panes.filter(function(p){ return p.st === 'warn'; })[0], saved = '';
+    try { saved = localStorage.getItem('pmSqPane') || ''; } catch(e) {}
+    sqPane = firstWarn ? firstWarn.k : (panes.some(function(p){ return p.k === saved; }) ? saved : 'connect');
+  }
+  h += '<div class="pm-subnav" role="tablist">' + panes.map(function(p){
+    return '<button type="button" role="tab" data-pane="' + p.k + '" title="' + esc(p.tip) + '"' + (p.k === sqPane ? ' class="on"' : '') + '>' +
+           (p.st === null ? '' : '<span class="pm-sdot ' + p.st + '"></span>') + esc(p.t) +
+           (p.n !== undefined ? '<span class="pm-cnt">' + p.n + '</span>' : '') + '</button>';
+  }).join('') + '</div>';
+  if (!admin) h += '<div class="pm-warnline">You can see the setup. Only FinanceAdmin or Admin can change it.</div>';
+
+  // 1. connect
+  h += '<div class="pm-pane" data-pane="connect">';
+  h += '<h5 class="pm-sqh">1. Connect to Square</h5>';
+  var ck = s.check || {}, sv = s.token_saved || {};
+  var tokBox = '<div class="rowin"><input type="text" class="pm-secret" id="pmSqToken" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Paste the Production access token">' +
+               '<button class="btn btn-sm btn-primary" id="pmSqTokenSave">Save token</button>' + (s.token ? '<button class="btn btn-sm" id="pmSqTokenCancel">Cancel</button>' : '') + '</div>';
+  if (s.token) {
+    var cls = sqChecking ? '' : (ck.ok ? 'ok' : (ck.ok === false ? 'bad' : ''));
+    h += '<div class="pm-tok ' + cls + '"><div class="t"><span class="ic">' + (cls === 'bad' ? '!' : '&#10003;') + '</span>Access token saved in TouchPoint' +
+         (s.token_last4 ? ' <code>ends in ' + esc(s.token_last4) + '</code>' : '') + '</div>';
+    h += '<div class="l">' + (sv.at ? 'Saved ' + esc(sv.at) + (sv.by ? ' by ' + esc(sv.by) : '') + '. ' : '') + 'Kept in TouchPoint&rsquo;s settings as SquareAccessToken (TPxi Square Finance uses the same one). It is never shown here.</div>';
+    if (sqChecking) h += '<div class="l"><span class="pm-pulse" style="display:inline-block;margin-right:6px"></span>Checking it with Square&hellip;</div>';
+    else if (ck.ok) h += '<div class="l"><b>Square accepted it</b>' + (ck.business ? ': ' + esc(ck.business) : '') + ', ' + (ck.locations || 0) + ' active location' + (ck.locations === 1 ? '' : 's') + '. Checked ' + esc(ck.at || 'just now') + '.</div>';
+    else if (ck.ok === false) h += '<div class="l" style="color:var(--bad)"><b>Square did not accept it.</b> ' + esc(ck.error || '') + ' Get the current token and save it again.</div>';
+    h += '<div class="rowin"><button class="btn btn-sm" id="pmSqCheck">Check again</button>' + (admin && !sqReplacing ? '<button class="btn btn-sm" id="pmSqReplace">Replace token</button>' : '') + '</div>';
+    if (admin && sqReplacing) h += tokBox;
+    h += '</div>';
+  } else {
+    h += '<div class="pm-tok none"><div class="t"><span class="ic">!</span>No access token saved yet</div>' +
+         '<div class="l">Payment Manager cannot reach Square until one is saved. See <b>Get the Square access token</b> below.</div>' +
+         (admin ? tokBox : '<div class="l">A FinanceAdmin or Admin can add it.</div>') + '</div>';
+  }
+
+  // 2. programs to locations
+  h += '</div><div class="pm-pane" data-pane="locations">';
+  h += '<h5 class="pm-sqh">2. Which Square location each program uses</h5>';
+  if (!s.token) h += '<div class="pm-help" style="margin-top:0">Connect to Square first.</div>';
+  else if (!locs.length) h += '<div class="pm-help" style="margin-top:0">Square shows no active locations on this account.</div>' +
+                              (admin ? '<div class="rowin"><button class="btn btn-sm" id="pmSqLocRefresh">Refresh the list from Square</button></div>' : '');
+  else {
+    var dflt = s.default_location || '';
+    h += '<div class="pm-help" style="margin-top:0">A card payment lands in the Square location of the Terminal that takes it, so a program&rsquo;s payments are offered only the Terminals at its location.</div>';
+    h += '<div class="rowin"><label class="pm-lbl" for="pmSqDefault" style="margin:0;flex:0 0 auto">Default location</label><select id="pmSqDefault"' + dis + '>' +
+         opt('', 'No card payments', dflt) + locs.map(function(l){ return opt(l.id, l.name, dflt); }).join('') + '</select></div>';
+    h += '<div class="rowin"><input type="text" id="pmSqProgFind" placeholder="Find a program"></div>';
+    h += '<div class="pm-sqprogs"><table class="pm-table"><tbody>';
+    var dname = dflt ? locName(dflt) : 'no card payments';
+    (s.program_list || []).forEach(function(p){
+      var v = (s.programs || {})[p.id] || '';
+      h += '<tr data-name="' + esc(p.name.toLowerCase()) + '"><td>' + esc(p.name) + '</td><td style="width:52%"><select data-prog="' + esc(p.id) + '"' + dis + '>' +
+           opt('', 'Use the default (' + dname + ')', v) + locs.map(function(l){ return opt(l.id, l.name, v); }).join('') +
+           opt('none', 'No card payments', v) + '</select></td></tr>';
+    });
+    h += '</tbody></table></div>';
+    if (admin) h += '<div class="rowin"><button class="btn btn-sm btn-primary" id="pmSqMapSave">Save locations</button>' +
+                    '<button class="btn btn-sm" id="pmSqLocRefresh">Refresh the list from Square</button></div>';
+  }
+
+  // 3. items
+  h += '</div><div class="pm-pane" data-pane="items">';
+  h += '<h5 class="pm-sqh">3. Square items</h5>';
+  h += '<div class="pm-help" style="margin-top:0">Optional. A payment rung up as a Square item shows what it was for in Square&rsquo;s reports and in TPxi Square Finance. Items need a variable price in Square.</div>';
+  var rule = s.item_rule || 'none';
+  h += '<div class="pm-lbl" style="margin-top:10px">When an involvement has no item</div><div class="pm-radios">' +
+       '<label><input type="radio" name="pmItemRule" value="require"' + (rule === 'require' ? ' checked' : '') + dis + '><span><b>Stop and say an item is needed</b> before the card can be charged</span></label>' +
+       '<label><input type="radio" name="pmItemRule" value="default"' + (rule === 'default' ? ' checked' : '') + dis + '><span><b>Use a default item</b>' + (s.default_item ? ': <span class="pm-chosen">' + esc(s.default_item.label) + '</span>' : '') + '</span></label>' +
+       '<label><input type="radio" name="pmItemRule" value="none"' + (rule === 'none' ? ' checked' : '') + dis + '><span><b>Send it with no item</b> (Square shows a custom amount; Square Finance uses the location&rsquo;s account)</span></label></div>';
+  if (admin) h += '<div id="pmItemDefaultBox"' + (rule === 'default' ? '' : ' hidden') + '><div class="pm-help" style="margin-top:0">' + (s.default_item ? 'Change the default item:' : 'Pick the default item:') + '</div><div id="pmItemDefaultPick"></div></div>';
+  if (admin && s.token) {
+    h += '<div class="pm-lbl" style="margin-top:14px">Give an involvement its item</div>' +
+         '<div id="pmMapOrg">' + (newItem.org ? '<span class="pm-chosen">' + esc(newItem.org.name) + '</span> <a href="javascript:void(0)" data-reset="org">change</a>' : '') + '</div>' +
+         '<div id="pmMapItem">' + (newItem.item ? '<span class="pm-chosen">' + esc(newItem.item.label) + '</span> <a href="javascript:void(0)" data-reset="item">change</a>' : '') + '</div>' +
+         '<div class="rowin"><button class="btn btn-sm btn-primary" id="pmMapSave"' + (newItem.org && newItem.item ? '' : ' disabled') + '>Save item</button></div>';
+  }
+  var im = im0.slice().sort(function(a, b){
+    var x = ((a.program || '~') + '|' + a.org).toLowerCase(), y = ((b.program || '~') + '|' + b.org).toLowerCase();
+    return x < y ? -1 : (x > y ? 1 : 0);
+  });
+  h += '<div class="pm-lbl" style="margin-top:16px">Involvements with their own item (' + im.length + ')</div>';
+  if (!im.length) h += '<div class="pm-help" style="margin-top:0">None yet.</div>';
+  else {
+    if (im.length > 8) h += '<div class="rowin" style="margin-top:0;margin-bottom:6px"><input type="text" id="pmItemFind" placeholder="Filter by involvement, program or item" value="' + esc(itemFilter) + '"></div>';
+    var f = itemFilter.toLowerCase(), shown = 0, total = 0, lastProg = null, rows = '';
+    im.forEach(function(m){
+      var hay = (m.org + ' ' + (m.program || '') + ' ' + m.item.label).toLowerCase();
+      if (f && hay.indexOf(f) < 0) return;
+      total++;
+      if (!itemShowAll && shown >= 25) return;
+      shown++;
+      if (m.program !== lastProg) { lastProg = m.program; rows += '<tr class="grp"><td colspan="3">' + esc(m.program || 'No program') + '</td></tr>'; }
+      rows += '<tr><td>' + esc(m.org) + '</td><td>' + esc(m.item.label) + '</td>' +
+              (admin ? '<td style="width:1%"><button class="btn btn-sm" data-unmap="' + esc(m.org_id) + '">Remove</button></td>' : '') + '</tr>';
+    });
+    if (total) h += '<div class="pm-sqprogs pm-maplist" style="margin-top:0"><table class="pm-table"><tbody>' + rows + '</tbody></table></div>';
+    else h += '<div class="pm-help">Nothing matches &ldquo;' + esc(itemFilter) + '&rdquo;.</div>';
+    if (total > shown) h += '<div class="rowin"><button class="btn btn-sm" id="pmItemMore">Show all ' + total + '</button><span class="pm-help" style="margin:0">Showing ' + shown + '.</span></div>';
+  }
+
+  // 4. terminals
+  h += '</div><div class="pm-pane" data-pane="terminals">';
+  h += '<h5 class="pm-sqh">4. Terminals</h5>';
+  if (!devs.length) h += '<div class="pm-help" style="margin-top:0">No Terminals paired yet.</div>';
+  var byLoc = {}, order = [];
+  devs.forEach(function(d){ var k = d.location_id || ''; if (!byLoc[k]) { byLoc[k] = []; order.push(k); } byLoc[k].push(d); });
+  order.forEach(function(k){
+    h += '<div class="pm-sqloc">' + esc(locName(k) || 'Location no longer in Square') + '</div>';
+    byLoc[k].forEach(function(d){
+      h += '<div class="dev"><b>' + esc(d.name) + '</b>' + (admin ? '<button class="btn btn-sm" data-rm="' + esc(d.id) + '">Remove</button>' : '') + '</div>';
+    });
+  });
+  if (devs.length) {
+    var mine = myTerminal();
+    h += '<div class="rowin"><label class="pm-lbl" for="pmMyTerm" style="margin:0;flex:0 0 auto">This computer uses</label><select id="pmMyTerm">' +
+         opt('', 'Ask each time (start on the last one used)', mine) +
+         devs.map(function(d){ return opt(d.id, d.name + (d.location_name ? ' (' + d.location_name + ')' : ''), mine); }).join('') + '</select></div>' +
+         '<div class="pm-help">Kept in this browser only, so set it once at each desk.</div>';
+  }
+  if (admin && s.token && locs.length) {
+    if (s.pending) {
+      h += '<div style="margin-top:12px">On the Terminal&rsquo;s sign-in screen, tap <b>Device Code</b> and enter:</div>' +
+           '<div class="pm-code">' + esc(s.pending.code) + '</div>' +
+           '<div class="pm-help">Pairing &ldquo;' + esc(s.pending.name) + '&rdquo; at ' + esc(s.pending.location_name || '') + '. Waiting for the Terminal to sign in; the code works for 5 minutes. (Not on the sign-in screen? Open its menu, then Settings, then Account. If the login is grayed out, reset its code in the Square Dashboard under Settings, Device management, Device codes. If there is a Sign out, tap it. The Pair a Terminal guide below has the details.)</div>' +
+           '<div class="rowin"><button class="btn btn-sm" id="pmSqPairCancel">Cancel pairing</button></div>';
+    } else {
+      h += '<div class="pm-lbl" style="margin-top:12px">Pair a Terminal</div><div class="rowin">' +
+           (locs.length > 1 ? '<select id="pmSqPairLoc">' + opt('', 'Which location is it at?', '') + locs.map(function(l){ return opt(l.id, l.name, ''); }).join('') + '</select>' : '') +
+           '<input type="text" id="pmSqDevName" maxlength="40" placeholder="Name it, like Front desk">' +
+           '<button class="btn btn-sm btn-primary" id="pmSqPair">Get a pairing code</button></div>';
+    }
+  }
+  h += '</div><div class="pm-pane" data-pane="guide"><div class="pm-help" style="margin-top:12px">Every step in one place, in order, plus taking a payment and what to do when something goes wrong.</div></div>';
+  box.innerHTML = h;
+  showPane();
+  var navs = box.querySelectorAll('.pm-subnav button');
+  for (var n1 = 0; n1 < navs.length; n1++) navs[n1].onclick = function(){
+    sqPane = this.getAttribute('data-pane');
+    try { localStorage.setItem('pmSqPane', sqPane); } catch(e) {}
+    for (var n2 = 0; n2 < navs.length; n2++) navs[n2].classList.toggle('on', navs[n2] === this);
+    showPane();
+  };
+
+  function busy(b, on){ if (b) b.disabled = on; }
+  function run(btn, fields, after){
+    busy(btn, true);
+    return pmPost(fields).then(function(d){
+      busy(btn, false);
+      if (!d.success) { pmNotice(d.message || 'That did not work.'); return; }
+      if (d.message) pmToast(d.message);
+      sqApply(d);
+      if (after) after(d);
+    }).catch(function(e){ busy(btn, false); pmNotice(e.message); });
+  }
+  var b;
+  if ((b = document.getElementById('pmSqTokenSave'))) b.onclick = function(){
+    var t = document.getElementById('pmSqToken').value.trim();
+    if (!t) { pmToast('Paste the token first.', 'warning'); return; }
+    run(this, {action: 'sq_save_token', sq_token: t}, function(){ sqReplacing = false; pmSqRenderSettings(); });
+  };
+  if ((b = document.getElementById('pmSqLocRefresh'))) b.onclick = function(){ run(this, {action: 'sq_locations'}); };
+  if ((b = document.getElementById('pmSqCheck'))) b.onclick = function(){
+    sqChecking = true; pmSqRenderSettings();
+    pmPost({action: 'sq_check'}).then(function(d){ sqChecking = false; if (d.success) sqApply(d); else { pmNotice(d.message); pmSqRenderSettings(); } })
+      .catch(function(e){ sqChecking = false; pmNotice(e.message); pmSqRenderSettings(); });
+  };
+  if ((b = document.getElementById('pmSqReplace'))) b.onclick = function(){ sqReplacing = true; pmSqRenderSettings(); var t = document.getElementById('pmSqToken'); if (t) t.focus(); };
+  if ((b = document.getElementById('pmSqTokenCancel'))) b.onclick = function(){ sqReplacing = false; pmSqRenderSettings(); };
+  if ((b = document.getElementById('pmMyTerm'))) b.onchange = function(){
+    try { if (this.value) localStorage.setItem('pmMyTerminal', this.value); else localStorage.removeItem('pmMyTerminal'); } catch(e) {}
+    termFor = {org: null, data: null}; sqChip(); pmToast(this.value ? 'This computer will start on that Terminal.' : 'This computer will ask each time.');
+  };
+  var rr = box.querySelectorAll('input[name="pmItemRule"]');
+  for (var k = 0; k < rr.length; k++) rr[k].onchange = function(){
+    var v = this.value, dbox = document.getElementById('pmItemDefaultBox');
+    if (v === 'default' && !(PM.sq && PM.sq.default_item)) { if (dbox) dbox.hidden = false; pmToast('Pick the default item below.', 'warning'); return; }
+    run(null, {action: 'sq_item_rule', rule: v});
+  };
+  if ((b = document.getElementById('pmItemDefaultPick'))) itemPicker(b, 'Find the default item', function(it){ run(null, {action: 'sq_item_rule', rule: 'default', item_json: JSON.stringify(it)}); });
+  if ((b = document.getElementById('pmMapOrg')) && !newItem.org) picker(b, 'sq_orgs', 'Find the involvement (name or number)',
+      function(r){ return esc(r.name) + '<small>' + esc(r.program || '') + '</small>'; }, function(r){ newItem.org = r; pmSqRenderSettings(); });
+  if ((b = document.getElementById('pmMapItem')) && !newItem.item) itemPicker(b, 'Find the Square item', function(it){ newItem.item = it; pmSqRenderSettings(); });
+  var resets = box.querySelectorAll('a[data-reset]');
+  for (var k2 = 0; k2 < resets.length; k2++) resets[k2].onclick = function(){ newItem[this.getAttribute('data-reset')] = null; pmSqRenderSettings(); };
+  if ((b = document.getElementById('pmMapSave'))) b.onclick = function(){
+    run(this, {action: 'sq_item_map', PaymentOrg: newItem.org.id, item_json: JSON.stringify(newItem.item)}, function(){ newItem = {org: null, item: null}; pmSqRenderSettings(); });
+  };
+  if ((b = document.getElementById('pmItemFind'))) b.oninput = function(){
+    itemFilter = this.value; itemShowAll = false; pmSqRenderSettings();
+    var i2 = document.getElementById('pmItemFind'); if (i2) { i2.focus(); i2.setSelectionRange(i2.value.length, i2.value.length); }
+  };
+  if ((b = document.getElementById('pmItemMore'))) b.onclick = function(){ itemShowAll = true; pmSqRenderSettings(); };
+  var um = box.querySelectorAll('button[data-unmap]');
+  for (var k3 = 0; k3 < um.length; k3++) um[k3].onclick = function(){ run(this, {action: 'sq_item_map', PaymentOrg: this.getAttribute('data-unmap'), clear: '1'}); };
+  if ((b = document.getElementById('pmSqMapSave'))) b.onclick = function(){
+    var m = {}, sels = box.querySelectorAll('select[data-prog]');
+    for (var i = 0; i < sels.length; i++) if (sels[i].value) m[sels[i].getAttribute('data-prog')] = sels[i].value;
+    run(this, {action: 'sq_save_mapping', default_location: document.getElementById('pmSqDefault').value, programs_json: JSON.stringify(m)});
+  };
+  var sels = box.querySelectorAll('select[data-prog]');
+  for (var i = 0; i < sels.length; i++) sels[i].onchange = function(){ this.closest('tr').classList.add('chg'); };
+  if ((b = document.getElementById('pmSqProgFind'))) b.oninput = function(){
+    var f = this.value.toLowerCase(), rows = box.querySelectorAll('.pm-sqprogs tr');
+    for (var i = 0; i < rows.length; i++) rows[i].style.display = rows[i].getAttribute('data-name').indexOf(f) > -1 ? '' : 'none';
+  };
+  if ((b = document.getElementById('pmSqPair'))) b.onclick = function(){
+    var loc = document.getElementById('pmSqPairLoc');
+    if (loc && !loc.value) { pmToast('Pick the location the Terminal is at.', 'warning'); return; }
+    run(this, {action: 'sq_pair_start', device_name: document.getElementById('pmSqDevName').value.trim(), location_id: loc ? loc.value : ''},
+        function(){ pairWatch(); });
+  };
+  if ((b = document.getElementById('pmSqPairCancel'))) b.onclick = function(){ clearTimeout(pairTimer); run(this, {action: 'sq_pair_cancel'}); };
+  var rms = box.querySelectorAll('button[data-rm]');
+  for (var j = 0; j < rms.length; j++) rms[j].onclick = function(){
+    var id = this.getAttribute('data-rm'), btn = this;
+    dialog({msg: 'Remove this Terminal from Payment Manager? You can pair it again later.', ok: 'Remove', danger: true,
+            onOk: function(){ run(btn, {action: 'sq_remove_device', device_id: id}); }});
+  };
+  if (s.pending) pairWatch();
+};
+function pairWatch(){
+  clearTimeout(pairTimer);
+  pairTimer = setTimeout(function(){
+    var m = document.getElementById('pmSettingsModal');
+    if (!m || m.style.display === 'none' || document.getElementById('pmSetSquare').hidden || !(PM.sq && PM.sq.pending)) return;
+    pmPost({action: 'sq_pair_check'}).then(function(d){
+      if (!d.success) { pairWatch(); return; }
+      if (d.message) pmToast(d.message, d.paired ? 'success' : 'warning');
+      sqApply(d);
+    }).catch(function(){ pairWatch(); });
+  }, 4000);
+}
+
+// ---------------------------------------------------------------- start
+function start(){
+  markTab();
+  sqChip();
+  checkUnrecorded();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+'''
+
 
 # Payment Settings
 PAYMENT_LINK_DESCRIPTION = "CreditCardLinkSent"
@@ -1203,6 +2927,8 @@ try:
                     CASE WHEN t.[Message] LIKE 'CHK%' AND t.amt < 0      THEN 'Check Refund'
                          WHEN t.[Message] LIKE 'CSH%' AND t.amt < 0      THEN 'Cash Refund'
                          WHEN t.[Message] LIKE 'Response%' AND t.amt < 0 THEN 'Refund'
+                         WHEN t.[Message] LIKE 'SQR|%' AND t.amt < 0      THEN 'Square Refund'
+                         WHEN t.[Message] LIKE 'SQR|%'                    THEN 'Card (Square)'
                          WHEN t.[Message] LIKE 'CHK%'                     THEN 'Check'
                          WHEN t.[Message] LIKE 'CSH%'                     THEN 'Cash'
                          WHEN t.[Message] LIKE 'Response%'                THEN 'Credit Card'
@@ -1450,7 +3176,7 @@ try:
 
                 # Generate payment link
                 paylink = model.GetPayLink(int(payer_id), int(org_id))
-                paylinkauth = model.GetAuthenticatedUrl(int(org_id), paylink, True)
+                paylinkauth = model.GetAuthenticatedUrl(int(payer_id), paylink, True)  # the payer's own sign-in (first argument is a PeopleId, never an involvement id)
 
                 if str(paylinkauth).split('/')[-1].lower() == 'none':
                     return self.create_json_response(False, "Unable to generate payment link")
@@ -1676,7 +3402,7 @@ try:
                             if new_balance and new_balance > 0:
                                 try:
                                     pl = model.GetPayLink(int(payer_id), int(org_id))
-                                    pla = model.GetAuthenticatedUrl(int(org_id), pl, True)
+                                    pla = model.GetAuthenticatedUrl(int(payer_id), pl, True)  # the payer's own sign-in (first argument is a PeopleId, never an involvement id)
                                     if str(pla).split('/')[-1].lower() != 'none':
                                         paylink_html = ('<p style="text-align:center;margin:20px 0;">'
                                                         '<a href="' + str(pla) + '" style="display:inline-block;'
@@ -1761,8 +3487,23 @@ try:
                 else:
                     return self.create_json_response(False, "Invalid payment amount")
                 
-                # Get email configuration
                 program_id = str(getattr(model.Data, 'ProgramID', self.program_id))
+                ok, msg = self._post_payment(payer_id, org_id, amt, payment_type, payment_desc,
+                                             payer_name, cc_emails, program_id)
+                return self.create_json_response(ok, msg)
+
+            except Exception as e:
+                return self.create_json_response(False, "Error recording payment: " + str(e))
+
+        def _post_payment(self, payer_id, org_id, amt, payment_type, payment_desc, payer_name,
+                          cc_emails, program_id, charge_label=None):
+            """Record a payment on the involvement and email the receipt. Shared by Record payment
+            (check, cash) and the Square Terminal. amt is NEGATIVE, as entered payments are kept
+            here. Returns (ok, message)."""
+            try:
+                PayType = 'Payment'
+                payment_amount_display = '${0:.2f}'.format(abs(float(amt))).replace("$-", "-$")
+                chargeNotes = (charge_label or payment_type) + ' ' + payment_amount_display + ': ' + payment_desc
                 email_details = self.get_email_details(program_id)
                 
                 # Prepare transaction description
@@ -1815,9 +3556,9 @@ try:
                         transaction_id = model.AddTransaction(int(payer_id), int(org_id), transamount, messageDescription)
                         
                         if not transaction_id:
-                            return self.create_json_response(False, "Transaction not recorded - please check credentials")
+                            return (False, "Transaction not recorded - please check credentials")
                     except Exception as e:
-                        return self.create_json_response(False, "Failed to record transaction: " + str(e))
+                        return (False, "Failed to record transaction: " + str(e))
                     
                     # Send confirmation email
                     try:
@@ -1827,6 +3568,9 @@ try:
                         except Exception as template_error:
                             # Fall back to default template if configured one not found
                             print("<!-- Template not found: " + str(template_error) + " -->")
+                            message = DEFAULT_PAYMENT_CONFIRMATION_TEMPLATE
+                        # 2.7.0: an empty template sent a blank receipt; use the built-in one instead
+                        if not message or not unicode(message).strip():
                             message = DEFAULT_PAYMENT_CONFIRMATION_TEMPLATE
                         
                         # Format template with payment details
@@ -1858,11 +3602,864 @@ try:
                         # Log but don't fail if template processing fails
                         print("<!-- Template error: " + str(template_error) + " -->")
                 
-                # Return success response
-                return self.create_json_response(True, "Payment recorded successfully")
-                
+                return (True, "Payment recorded successfully")
             except Exception as e:
-                return self.create_json_response(False, "Error recording payment: " + str(e))
+                return (False, "Error recording payment: " + str(e))
+
+        # =============================================================
+        # SQUARE TERMINAL (2.7.0). Answers are built with pm_safe_json.
+        # =============================================================
+        def _p(self, k):
+            try:
+                return unicode(getattr(model.Data, k, '') or '').strip()
+            except Exception:
+                return ''
+
+        def _sq_out(self, d):
+            d.setdefault('success', True)
+            return pm_safe_json(d)
+
+        def _sq_fail(self, msg, **extra):
+            d = {'success': False, 'message': msg}
+            d.update(extra)
+            return pm_safe_json(d)
+
+        def _sq_loc_name(self, cfg, lid):
+            return ((cfg['locations'].get(lid) or {}).get('name') or '') if lid else ''
+
+        def _sq_public(self, cfg, with_programs=False):
+            locs = [{'id': k, 'name': v.get('name') or k, 'currency': v.get('currency') or 'USD'}
+                    for k, v in cfg['locations'].items() if isinstance(v, dict)]
+            locs.sort(key=lambda x: x['name'].lower())
+            devs = [{'id': x.get('id'), 'name': x.get('name') or 'Terminal', 'location_id': x.get('location_id') or '',
+                     'location_name': self._sq_loc_name(cfg, x.get('location_id') or '')}
+                    for x in cfg['devices'] if isinstance(x, dict) and x.get('id')]
+            pend = cfg.get('pending')
+            out = {'token': bool(pm_sq_token()),
+                   'locations': locs,
+                   'default_location': cfg.get('default_location') or '',
+                   'programs': cfg.get('programs') or {},
+                   'devices': devs,
+                   'pending': ({'code': pend.get('code'), 'name': pend.get('name'), 'pair_by': pend.get('pair_by'),
+                                'location_id': pend.get('location_id') or '',
+                                'location_name': self._sq_loc_name(cfg, pend.get('location_id') or '')} if pend else None),
+                   'ready': pm_sq_ready(cfg),
+                   'admin': pm_has_role(PM_ADMIN_ROLES),
+                   'item_rule': cfg.get('item_rule') or 'none',
+                   'default_item': cfg.get('default_item')}
+            tok = pm_sq_token()
+            out['token_last4'] = tok[-4:] if len(tok) >= 12 else ''
+            out['token_saved'] = cfg.get('token_saved') or {}
+            out['check'] = cfg.get('check') or {}
+            if with_programs:
+                ids = [k for k in (cfg.get('items') or {}).keys() if k.isdigit()]
+                names = {}
+                if ids:
+                    for r in q.QuerySql("SELECT o.OrganizationId, o.OrganizationName, p.Name AS Prog FROM Organizations o WITH (NOLOCK) "
+                                        "LEFT JOIN Division d WITH (NOLOCK) ON d.Id = o.DivisionId LEFT JOIN Program p WITH (NOLOCK) ON p.Id = d.ProgId "
+                                        "WHERE o.OrganizationId IN (%s)" % ','.join(ids[:500])):
+                        names[str(r.OrganizationId)] = (unicode(r.OrganizationName or ''), unicode(r.Prog or ''))
+                out['item_map'] = sorted([{'org_id': k, 'org': names.get(k, ('Involvement ' + k, ''))[0],
+                                           'program': names.get(k, ('', ''))[1], 'item': v}
+                                          for k, v in cfg['items'].items() if k.isdigit() and isinstance(v, dict)],
+                                         key=lambda x: x['org'].lower())
+                out['program_list'] = [{'id': str(r.Id), 'name': unicode(r.Name or ('Program ' + str(r.Id)))}
+                                       for r in q.QuerySql("SELECT Id, Name FROM Program WITH (NOLOCK) ORDER BY Name")]
+            return out
+
+        def process_sq_config(self):
+            return self._sq_out(self._sq_public(pm_sq_config(), with_programs=True))
+
+        def _sq_locations(self, token=None):
+            data = pm_sq('GET', '/v2/locations', token=token)
+            out = []
+            for loc in data.get('locations') or []:
+                if (loc.get('status') or 'ACTIVE') != 'ACTIVE':
+                    continue
+                out.append({'id': loc.get('id'), 'name': loc.get('name') or loc.get('id'),
+                            'currency': loc.get('currency') or 'USD'})
+            return out
+
+        def _sq_take_locations(self, cfg, locs):
+            """Keep Square's active locations. A choice that points at a location Square no longer has is
+            dropped, so those programs fall back to the default."""
+            cfg['locations'] = dict((l['id'], {'name': l['name'], 'currency': l['currency']}) for l in locs)
+            cfg['programs'] = dict((k, v) for k, v in (cfg.get('programs') or {}).items()
+                                   if v == 'none' or v in cfg['locations'])
+            if cfg.get('default_location') not in cfg['locations']:
+                cfg['default_location'] = ''
+            if not cfg['default_location'] and len(locs) == 1:
+                cfg['default_location'] = locs[0]['id']
+
+        def process_sq_save_token(self):
+            t = self._p('sq_token')
+            if not re.match(r'^[A-Za-z0-9_\-]{20,200}$', t):
+                return self._sq_fail('That does not look like a Square access token. Copy the whole Production access token from the Square Developer Console.')
+            try:
+                locs = self._sq_locations(token=t)
+            except PMSquareError as e:
+                return self._sq_fail('Not saved. ' + unicode(e))
+            model.SetSetting(SQ_TOKEN_SETTING, t)
+            cfg = pm_sq_config()
+            self._sq_take_locations(cfg, locs)
+            who = ''
+            try:
+                upid = model.UserPeopleId
+                if upid:
+                    r = q.QuerySqlTop1("SELECT TOP 1 Name FROM People WITH (NOLOCK) WHERE PeopleId = %d" % int(upid))
+                    who = unicode(getattr(r, 'Name', '') or '')
+            except Exception:
+                pass
+            cfg['token_saved'] = {'at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'by': who}
+            cfg['check'] = {'ok': True, 'business': self._sq_business(), 'locations': len(locs),
+                            'at': datetime.now().strftime('%Y-%m-%d %H:%M')}
+            pm_sq_config_save(cfg)
+            out = self._sq_public(cfg, with_programs=True)
+            out['message'] = 'Token saved. Square has %d active location%s.' % (len(locs), '' if len(locs) == 1 else 's')
+            return self._sq_out(out)
+
+        def _sq_business(self):
+            try:
+                return unicode((pm_sq('GET', '/v2/merchants/me').get('merchant') or {}).get('business_name') or '')
+            except Exception:
+                return ''
+
+        def process_sq_check(self):
+            """Check the saved token with Square and refresh the locations. Runs when the tab opens."""
+            cfg = pm_sq_config()
+            if not pm_sq_token():
+                cfg['check'] = {}
+                return self._sq_out(self._sq_public(cfg, with_programs=True))
+            now = datetime.now().strftime('%Y-%m-%d %H:%M')
+            try:
+                locs = self._sq_locations()
+                self._sq_take_locations(cfg, locs)
+                cfg['check'] = {'ok': True, 'business': self._sq_business(), 'locations': len(locs), 'at': now}
+            except PMSquareError as e:
+                cfg['check'] = {'ok': False, 'error': unicode(e), 'at': now}
+            pm_sq_config_save(cfg)
+            return self._sq_out(self._sq_public(cfg, with_programs=True))
+
+        def process_sq_items(self):
+            """Square items (each variation), filtered by the words typed."""
+            words = [w for w in re.split(r'\s+', self._p('q').lower()) if w]
+            out, cursor = [], ''
+            try:
+                for _ in range(10):
+                    path = '/v2/catalog/list?types=ITEM' + (('&cursor=' + re.sub(r'[^A-Za-z0-9_.\-]', lambda m: '%%%02X' % ord(m.group(0)), cursor)) if cursor else '')
+                    data = pm_sq('GET', path)
+                    for obj in data.get('objects') or []:
+                        idata = obj.get('item_data') or {}
+                        if obj.get('is_deleted') or idata.get('is_archived'):
+                            continue
+                        name = idata.get('name') or 'Item'
+                        vars_ = idata.get('variations') or []
+                        for v in vars_:
+                            vd = v.get('item_variation_data') or {}
+                            vname = vd.get('name') or ''
+                            label = name + ((' (' + vname + ')') if vname and (len(vars_) > 1 or vname.lower() != 'regular') else '')
+                            sku = vd.get('sku') or ''
+                            hay = (label + ' ' + sku).lower()
+                            if words and not all(w in hay for w in words):
+                                continue
+                            out.append({'id': v.get('id'), 'label': label, 'sku': sku,
+                                        'pricing': 'variable' if vd.get('pricing_type') == 'VARIABLE_PRICING' else 'fixed',
+                                        'price': (vd.get('price_money') or {}).get('amount')})
+                    cursor = data.get('cursor') or ''
+                    if not cursor:
+                        break
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e))
+            out.sort(key=lambda x: (x['pricing'] != 'variable', x['label'].lower()))
+            return self._sq_out({'items': out[:60], 'more': len(out) > 60})
+
+        def process_sq_orgs(self):
+            """Involvements by name (or number), for the item list."""
+            text = self._p('q')
+            if text.isdigit():
+                where = 'o.OrganizationId = %d' % int(text)
+            else:
+                words = [re.sub(r"[^\w &.,()-]", '', w).replace('[', '').replace('_', '[_]')
+                         for w in re.split(r'\s+', text) if w][:5]
+                words = [w for w in words if w]
+                if not words:
+                    return self._sq_out({'orgs': []})
+                where = ' AND '.join("o.OrganizationName LIKE '%%%s%%'" % w for w in words) + ' AND o.OrganizationStatusId = 30'
+            rows = q.QuerySql("SELECT TOP 25 o.OrganizationId, o.OrganizationName, p.Name AS Prog FROM Organizations o WITH (NOLOCK) "
+                              "LEFT JOIN Division d WITH (NOLOCK) ON d.Id = o.DivisionId LEFT JOIN Program p WITH (NOLOCK) ON p.Id = d.ProgId "
+                              "WHERE " + where + " ORDER BY o.OrganizationName")
+            return self._sq_out({'orgs': [{'id': str(r.OrganizationId), 'name': unicode(r.OrganizationName or ''),
+                                           'program': unicode(r.Prog or '')} for r in rows]})
+
+        def process_sq_item_map(self):
+            """Set or clear the Square item for one involvement."""
+            try:
+                oid = int(self._p('PaymentOrg'))
+            except Exception:
+                return self._sq_fail('Missing the involvement.')
+            if not q.QuerySqlTop1("SELECT TOP 1 OrganizationId FROM Organizations WITH (NOLOCK) WHERE OrganizationId = %d" % oid):
+                return self._sq_fail('That involvement was not found.')
+            cfg = pm_sq_config()
+            if self._p('clear') == '1':
+                cfg['items'].pop(str(oid), None)
+                msg = 'Item removed.'
+            else:
+                it = pm_sq_clean_item(self._p('item_json'))
+                if not it:
+                    return self._sq_fail('Pick a Square item.')
+                cfg['items'][str(oid)] = it
+                msg = 'Item saved.'
+            pm_sq_config_save(cfg)
+            out = self._sq_public(cfg, with_programs=True)
+            out['message'] = msg
+            return self._sq_out(out)
+
+        def process_sq_item_rule(self):
+            """What happens when an involvement has no item."""
+            rule = self._p('rule')
+            if rule not in ('require', 'default', 'none'):
+                return self._sq_fail('Pick what should happen.')
+            cfg = pm_sq_config()
+            if rule == 'default':
+                it = pm_sq_clean_item(self._p('item_json')) or cfg.get('default_item')
+                if not it:
+                    return self._sq_fail('Pick the default item first.')
+                cfg['default_item'] = it
+            cfg['item_rule'] = rule
+            pm_sq_config_save(cfg)
+            out = self._sq_public(cfg, with_programs=True)
+            out['message'] = 'Saved.'
+            return self._sq_out(out)
+
+        def _sq_cancel_order(self, order_id):
+            """Best effort: an order made for a checkout that was not paid is canceled in Square."""
+            try:
+                if not order_id or not SQ_ID_RE.match(order_id):
+                    return
+                od = pm_sq('GET', '/v2/orders/' + order_id).get('order') or {}
+                if od.get('state') == 'OPEN':
+                    pm_sq('PUT', '/v2/orders/' + order_id, {'idempotency_key': pm_new_key(),
+                                                            'order': {'location_id': od.get('location_id'),
+                                                                      'version': od.get('version'), 'state': 'CANCELED'}})
+            except Exception:
+                pass
+
+        def process_sq_locations(self):
+            try:
+                locs = self._sq_locations()
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e))
+            cfg = pm_sq_config()
+            self._sq_take_locations(cfg, locs)
+            pm_sq_config_save(cfg)
+            out = self._sq_public(cfg, with_programs=True)
+            out['message'] = 'Locations refreshed from Square.'
+            return self._sq_out(out)
+
+        def process_sq_save_mapping(self):
+            cfg = pm_sq_config()
+            dflt = self._p('default_location')
+            if dflt and dflt not in cfg['locations']:
+                return self._sq_fail('The default location is not one of this Square account\'s locations. Refresh the list and try again.')
+            try:
+                raw = json.loads(self._p('programs_json') or '{}')
+            except Exception:
+                return self._sq_fail('The program choices did not come through. Try again.')
+            progs = {}
+            for k, v in (raw.items() if isinstance(raw, dict) else []):
+                k, v = unicode(k), unicode(v or '')
+                if not k.isdigit() or not v:
+                    continue
+                if v != 'none' and v not in cfg['locations']:
+                    return self._sq_fail('A program points at a location Square does not have. Refresh the list and try again.')
+                progs[k] = v
+            cfg['default_location'], cfg['programs'] = dflt, progs
+            pm_sq_config_save(cfg)
+            out = self._sq_public(cfg, with_programs=True)
+            out['message'] = 'Locations saved.'
+            return self._sq_out(out)
+
+        def process_sq_pair_start(self):
+            name = self._p('device_name')[:40]
+            if not name:
+                return self._sq_fail('Give the Terminal a name first, like "Front desk".')
+            cfg = pm_sq_config()
+            lid = self._p('location_id') or (list(cfg['locations'].keys())[0] if len(cfg['locations']) == 1 else '')
+            if lid not in cfg['locations']:
+                return self._sq_fail('Pick the Square location this Terminal is at.')
+            try:
+                data = pm_sq('POST', '/v2/devices/codes', {
+                    'idempotency_key': pm_new_key(),
+                    'device_code': {'name': name, 'product_type': 'TERMINAL_API', 'location_id': lid}})
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e))
+            dc = data.get('device_code') or {}
+            if not dc.get('id') or not dc.get('code'):
+                return self._sq_fail('Square did not send a pairing code. Try again.')
+            cfg['pending'] = {'code_id': dc['id'], 'code': dc['code'], 'name': name, 'pair_by': dc.get('pair_by') or '',
+                              'location_id': lid}
+            pm_sq_config_save(cfg)
+            return self._sq_out(self._sq_public(cfg, with_programs=True))
+
+        def process_sq_pair_check(self):
+            cfg = pm_sq_config()
+            pend = cfg.get('pending')
+            if not pend:
+                return self._sq_out(dict(self._sq_public(cfg, with_programs=True), paired=False, waiting=False))
+            if not SQ_ID_RE.match(pend.get('code_id') or ''):
+                cfg['pending'] = None
+                pm_sq_config_save(cfg)
+                return self._sq_fail('That pairing code was not valid. Get a new one.')
+            try:
+                dc = pm_sq('GET', '/v2/devices/codes/' + pend['code_id']).get('device_code') or {}
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e), waiting=True)
+            st = dc.get('status') or ''
+            if st == 'PAIRED' and dc.get('device_id'):
+                cfg['devices'] = [x for x in cfg['devices'] if x.get('id') != dc['device_id']]
+                cfg['devices'].append({'id': dc['device_id'], 'name': pend.get('name') or 'Terminal',
+                                       'location_id': pend.get('location_id') or dc.get('location_id') or ''})
+                cfg['pending'] = None
+                pm_sq_config_save(cfg)
+                return self._sq_out(dict(self._sq_public(cfg, with_programs=True), paired=True, waiting=False,
+                                         message=(pend.get('name') or 'The Terminal') + ' is paired.'))
+            if st == 'EXPIRED':
+                cfg['pending'] = None
+                pm_sq_config_save(cfg)
+                return self._sq_out(dict(self._sq_public(cfg, with_programs=True), paired=False, waiting=False,
+                                         message='That code expired before it was used. Get a new one.'))
+            return self._sq_out(dict(self._sq_public(cfg, with_programs=True), paired=False, waiting=True))
+
+        def process_sq_pair_cancel(self):
+            cfg = pm_sq_config()
+            cfg['pending'] = None
+            pm_sq_config_save(cfg)
+            return self._sq_out(self._sq_public(cfg, with_programs=True))
+
+        def process_sq_remove_device(self):
+            did = self._p('device_id')
+            cfg = pm_sq_config()
+            cfg['devices'] = [x for x in cfg['devices'] if x.get('id') != did]
+            pm_sq_config_save(cfg)
+            return self._sq_out(self._sq_public(cfg, with_programs=True))
+
+        def _sq_where(self, cfg, oid):
+            """Where this involvement's card payments go: (location id, location name, program name,
+            message when there is nowhere to send them)."""
+            prog, pname = pm_sq_org_program(oid)
+            lid, why = pm_sq_location_for(cfg, prog)
+            pname = pname or 'This involvement\'s program'
+            if why == 'off':
+                return ('', '', pname, 'Card payments are turned off for ' + pname + ' in Settings.')
+            if not lid:
+                return ('', '', pname, pname + ' is not matched to a Square location yet. An admin can set it in Settings, Square Terminal.')
+            return (lid, self._sq_loc_name(cfg, lid), pname, '')
+
+        def process_sq_terminals_for(self):
+            """The Terminals a payment on this involvement can use: the ones at its program's location."""
+            cfg = pm_sq_config()
+            try:
+                oid = int(self._p('PaymentOrg'))
+            except Exception:
+                return self._sq_fail('Missing the involvement.')
+            lid, lname, pname, msg = self._sq_where(cfg, oid)
+            devs = [{'id': x.get('id'), 'name': x.get('name') or 'Terminal'} for x in cfg['devices']
+                    if lid and (x.get('location_id') or '') == lid]
+            if lid and not devs:
+                msg = 'No Terminal is paired at ' + lname + ', the Square location for ' + pname + '.'
+            if devs:
+                # Mark the Terminals another computer is using right now. Only a hint: starting a
+                # payment checks again, and a failed check here just leaves the marks off.
+                try:
+                    busy = pm_sq_busy()
+                except PMSquareError:
+                    busy = {}
+                for x in devs:
+                    if x['id'] in busy:
+                        x['busy'] = pm_sq_busy_text(busy[x['id']])
+            item, why = pm_sq_item_for(cfg, oid)
+            admin = pm_has_role(PM_ADMIN_ROLES)
+            item_msg = ''
+            if why == 'require':
+                item_msg = ('This involvement needs a Square item before it can take a card payment. ' +
+                            ('Choose one below.' if admin else 'Ask a FinanceAdmin or Admin to choose one in Settings, Square Terminal.'))
+            return self._sq_out({'location_id': lid, 'location_name': lname, 'program_name': pname,
+                                 'devices': devs, 'message': msg, 'item': item, 'item_why': why,
+                                 'item_message': item_msg, 'admin': admin})
+
+        def process_sq_checkout_start(self):
+            """Send an amount to a Terminal. Nothing is recorded until Square says it is paid."""
+            cfg = pm_sq_config()
+            if not pm_sq_ready(cfg):
+                return self._sq_fail('The Square Terminal is not set up yet. An admin can set it up in Settings.')
+            try:
+                pid = int(self._p('pid'))
+                oid = int(self._p('PaymentOrg'))
+            except Exception:
+                return self._sq_fail('Missing who is paying.')
+            cents = pm_cents(self._p('PaidAmount'))
+            if not cents or cents <= 0 or cents > SQ_MAX_CENTS:
+                return self._sq_fail('Enter an amount between $0.01 and $25,000.')
+            device = self._p('device_id')
+            dev = [x for x in cfg['devices'] if x.get('id') == device]
+            if not dev:
+                return self._sq_fail('Pick a Terminal.')
+            lid, lname, pname, msg = self._sq_where(cfg, oid)
+            if not lid:
+                return self._sq_fail(msg + ' Nothing was sent to the Terminal.')
+            if (dev[0].get('location_id') or '') != lid:
+                return self._sq_fail((dev[0].get('name') or 'That Terminal') + ' is at ' +
+                                     (self._sq_loc_name(cfg, dev[0].get('location_id') or '') or 'another location') +
+                                     ', but ' + pname + ' payments go to ' + lname + '. Pick a Terminal at ' + lname + '.')
+            # The payment can only be recorded on an involvement the person is in. Check before the card is charged.
+            om = q.QuerySqlTop1("SELECT TOP 1 om.PeopleId, o.OrganizationName FROM OrganizationMembers om WITH (NOLOCK) "
+                                "JOIN Organizations o WITH (NOLOCK) ON o.OrganizationId = om.OrganizationId "
+                                "WHERE om.PeopleId = %d AND om.OrganizationId = %d" % (pid, oid))
+            if not om:
+                return self._sq_fail('This person is not in that involvement any more, so the payment could not be recorded. Nothing was sent to the Terminal.')
+            note = self._p('PaymentDescription')[:200] or ('Payment for ' + unicode(om.OrganizationName or 'involvement'))[:200]
+            currency = (cfg['locations'].get(lid) or {}).get('currency') or 'USD'
+            item, why = pm_sq_item_for(cfg, oid)
+            if why == 'require':
+                return self._sq_fail('This involvement needs a Square item before it can take a card payment. Nothing was sent to the Terminal.')
+            # One payment at a time per Terminal. Square queues a second checkout behind the first,
+            # so with several computers sharing a Terminal a family could be asked to pay twice.
+            dname = dev[0].get('name') or 'That Terminal'
+            try:
+                busy = pm_sq_busy(device).get(device)
+            except PMSquareError as e:
+                return self._sq_fail('Could not check with Square whether ' + dname + ' is free. ' + unicode(e) +
+                                     ' Nothing was sent to the Terminal.')
+            if busy:
+                return self._sq_fail(dname + ' is already ' + pm_sq_busy_text(busy) + ', probably from another computer. '
+                                     'Finish or cancel that one on the Terminal (Square stops waiting after 5 minutes), '
+                                     'or pick another Terminal. Nothing was sent.', busy=True)
+            order_id = ''
+            if item:
+                # Rung up as the Square item, so Square's reports (and TPxi Square Finance) see what it was for.
+                try:
+                    od = pm_sq('POST', '/v2/orders', {
+                        'idempotency_key': pm_new_key(),
+                        'order': {'location_id': lid, 'reference_id': 'PM:%d:%d' % (pid, oid),
+                                  'line_items': [{'catalog_object_id': item['id'], 'quantity': '1', 'note': note[:100],
+                                                  'base_price_money': {'amount': cents, 'currency': currency}}]}}).get('order') or {}
+                except PMSquareError as e:
+                    return self._sq_fail('Square would not ring this up as ' + item.get('label', 'the item') + '. ' + unicode(e) +
+                                         ' Nothing was sent to the Terminal. An item with a variable price works best.')
+                total = int((od.get('total_money') or {}).get('amount') or 0)
+                if not od.get('id') or total != cents:
+                    self._sq_cancel_order(od.get('id'))
+                    return self._sq_fail('Square rang up ' + item.get('label', 'the item') + ' as ' + pm_money(total) + ', not ' + pm_money(cents) +
+                                         ' (the item has a set price or a tax). Nothing was sent to the Terminal. Use an item with a variable price, or change the item in Settings.')
+                order_id = od['id']
+            checkout = {'amount_money': {'amount': cents, 'currency': currency},
+                        'reference_id': 'PM:%d:%d' % (pid, oid),
+                        'note': note,
+                        'deadline_duration': 'PT5M',
+                        'device_options': {'device_id': device, 'skip_receipt_screen': False,
+                                           'tip_settings': {'allow_tipping': False}}}
+            if order_id:
+                checkout['order_id'] = order_id
+                checkout['device_options']['show_itemized_cart'] = True
+            try:
+                data = pm_sq('POST', '/v2/terminals/checkouts', {'idempotency_key': pm_new_key(), 'checkout': checkout})
+            except PMSquareError as e:
+                self._sq_cancel_order(order_id)
+                return self._sq_fail(unicode(e))
+            co = data.get('checkout') or {}
+            if not co.get('id'):
+                self._sq_cancel_order(order_id)
+                return self._sq_fail('Square did not start the payment. Try again.')
+            return self._sq_out({'checkout_id': co['id'], 'status': co.get('status') or 'PENDING',
+                                 'device_name': dev[0].get('name') or 'the Terminal', 'amount': cents / 100.0})
+
+        def _sq_record(self, co):
+            """Record a COMPLETED Terminal checkout on the involvement. Safe to call again: a payment
+            already in TouchPoint is never recorded twice."""
+            m = SQ_REF_RE.match(co.get('reference_id') or '')
+            if not m:
+                return {'recorded': False, 'message': 'This Square payment was not started from Payment Manager.'}
+            pid, oid = int(m.group(1)), int(m.group(2))
+            pay_ids = co.get('payment_ids') or []
+            if not pay_ids:
+                return {'recorded': False, 'retry': True, 'message': 'Square has not attached the payment yet.'}
+            pay_id = pay_ids[0]
+            tx = pm_sq_recorded(pay_id)
+            if tx:
+                return {'recorded': True, 'already': True, 'tx_id': tx}
+            try:
+                pay = pm_sq('GET', '/v2/payments/' + pay_id).get('payment') or {}
+            except PMSquareError as e:
+                return {'recorded': False, 'retry': True, 'message': unicode(e)}
+            if pay.get('status') != 'COMPLETED':
+                return {'recorded': False, 'retry': pay.get('status') in ('APPROVED', 'PENDING'),
+                        'message': 'Square shows this payment as ' + unicode(pay.get('status') or 'unknown').lower() + '.'}
+            money = pay.get('amount_money') or co.get('amount_money') or {}
+            cents = int(money.get('amount') or 0)
+            if cents <= 0:
+                return {'recorded': False, 'message': 'Square shows no amount on this payment.'}
+            card = pm_sq_card_label(pay)
+            note = (co.get('note') or 'Card payment').replace('|', '/')
+            desc = note + ' (Square ' + pay_id + (', ' + card if card else '') + ')'
+            who = q.QuerySqlTop1("SELECT TOP 1 Name2 FROM People WITH (NOLOCK) WHERE PeopleId = %d" % pid)
+            prog = q.QuerySqlTop1("SELECT TOP 1 d.ProgId FROM Organizations o WITH (NOLOCK) "
+                                  "JOIN Division d WITH (NOLOCK) ON d.Id = o.DivisionId WHERE o.OrganizationId = %d" % oid)
+            ok, msg = self._post_payment(str(pid), str(oid), -(cents / 100.0), SQUARE_PAYMENT_TYPE, desc,
+                                         unicode(getattr(who, 'Name2', '') or ''), '',
+                                         str(getattr(prog, 'ProgId', '') or self.program_id),
+                                         charge_label='Card' + (' (' + card + ')' if card else ''))
+            if not ok:
+                if not q.QuerySqlTop1("SELECT TOP 1 PeopleId FROM OrganizationMembers WITH (NOLOCK) "
+                                      "WHERE PeopleId = %d AND OrganizationId = %d" % (pid, oid)):
+                    return {'recorded': False, 'message': 'Square took the payment, but ' + (unicode(getattr(who, 'Name2', '') or '') or 'this person') +
+                            ' is no longer in that involvement, so TouchPoint could not record it. Add them back, then press Record now.'}
+                return {'recorded': False, 'message': 'Square took the payment, but TouchPoint did not record it: ' + msg}
+            return {'recorded': True, 'tx_id': pm_sq_recorded(pay_id), 'card': card, 'amount': cents / 100.0}
+
+        def _sq_not_theirs(self, co):
+            """A payment window checks and cancels only the payment it started: when it says who and
+            which involvement (pid, PaymentOrg), the checkout must be for them. The "paid but not
+            recorded" list sends neither, since it lists any Payment Manager payment."""
+            pid, oid = self._p('pid'), self._p('PaymentOrg')
+            if not (pid.isdigit() and oid.isdigit()):
+                return ''
+            if (co.get('reference_id') or '') != 'PM:%s:%s' % (pid, oid):
+                return 'That card payment is for someone else, so this window will not touch it.'
+            return ''
+
+        def process_sq_checkout_status(self):
+            cid = self._p('checkout_id')
+            if not SQ_ID_RE.match(cid):
+                return self._sq_fail('Missing the payment to check.', final=True)
+            try:
+                co = pm_sq('GET', '/v2/terminals/checkouts/' + cid).get('checkout') or {}
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e))
+            bad = self._sq_not_theirs(co)
+            if bad:
+                return self._sq_fail(bad, final=True)
+            st = co.get('status') or ''
+            out = {'status': st, 'amount': (co.get('amount_money') or {}).get('amount', 0) / 100.0}
+            if st == 'COMPLETED':
+                out.update(self._sq_record(co))
+                out['final'] = bool(out.get('recorded')) or not out.get('retry')
+            elif st == 'CANCELED':
+                why = co.get('cancel_reason') or ''
+                out['final'] = True
+                self._sq_cancel_order(co.get('order_id'))
+                out['message'] = {'TIMED_OUT': 'Nobody paid within 5 minutes, so the Terminal stopped waiting.',
+                                  'BUYER_CANCELED': 'The payment was canceled on the Terminal.',
+                                  'SELLER_CANCELED': 'The payment was canceled.'}.get(why, 'The payment was canceled.')
+            return self._sq_out(out)
+
+        def process_sq_checkout_cancel(self):
+            cid = self._p('checkout_id')
+            if not SQ_ID_RE.match(cid):
+                return self._sq_fail('Missing the payment to cancel.')
+            # Look first: a card that was already taken must be recorded, not shown as canceled.
+            try:
+                co = pm_sq('GET', '/v2/terminals/checkouts/' + cid).get('checkout') or {}
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e) + ' If the card was already taken, the payment will still be recorded.')
+            bad = self._sq_not_theirs(co)
+            if bad:
+                return self._sq_fail(bad)
+            st = co.get('status') or ''
+            if st not in ('PENDING', 'IN_PROGRESS'):
+                return self._sq_out({'status': st})   # already paid, canceled or canceling: the next check handles it
+            try:
+                co = pm_sq('POST', '/v2/terminals/checkouts/' + cid + '/cancel', {}).get('checkout') or {}
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e) + ' If the card was already taken, the payment will still be recorded.')
+            return self._sq_out({'status': co.get('status') or 'CANCEL_REQUESTED'})
+
+        def process_sq_unrecorded(self):
+            """Terminal payments from the last 7 days that Square took but TouchPoint does not have
+            (the page was closed mid-payment, or recording failed)."""
+            from datetime import timedelta
+            if not pm_sq_ready():
+                return self._sq_out({'items': [], 'refunds': []})
+            since = (datetime.utcnow() - timedelta(days=7)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            try:
+                data = pm_sq('POST', '/v2/terminals/checkouts/search', {
+                    'query': {'filter': {'status': 'COMPLETED', 'created_at': {'start_at': since}},
+                              'sort': {'sort_order': 'DESC'}},
+                    'limit': 100})
+            except PMSquareError:
+                # the payments list can wait for the next check; refunds are still worth showing
+                return self._sq_out({'items': [], 'refunds': self._sq_unrecorded_refunds()})
+            cand = []
+            for co in data.get('checkouts') or []:
+                m = SQ_REF_RE.match(co.get('reference_id') or '')
+                pids = co.get('payment_ids') or []
+                if m and pids:
+                    cand.append((co, int(m.group(1)), int(m.group(2)), pids[0]))
+            if not cand:
+                return self._sq_out({'items': [], 'refunds': self._sq_unrecorded_refunds()})
+            have = set()
+            for r in q.QuerySql("SELECT [Message] FROM dbo.[Transaction] WITH (NOLOCK) WHERE [Message] LIKE 'SQR|%' "
+                                "AND TransactionDate >= DATEADD(day, -10, GETDATE())"):
+                mm = re.search(r'\(Square ([A-Za-z0-9_\-]+)', unicode(r.Message or ''))
+                if mm:
+                    have.add(mm.group(1))
+            missing = [c for c in cand if c[3] not in have and not pm_sq_recorded(c[3])]
+            if not missing:
+                return self._sq_out({'items': [], 'refunds': self._sq_unrecorded_refunds()})
+            names, orgs = {}, {}
+            for r in q.QuerySql("SELECT PeopleId, Name2 FROM People WITH (NOLOCK) WHERE PeopleId IN (%s)"
+                                % ','.join(str(c[1]) for c in missing)):
+                names[r.PeopleId] = r.Name2
+            for r in q.QuerySql("SELECT OrganizationId, OrganizationName FROM Organizations WITH (NOLOCK) WHERE OrganizationId IN (%s)"
+                                % ','.join(str(c[2]) for c in missing)):
+                orgs[r.OrganizationId] = r.OrganizationName
+            items = []
+            for co, pid, oid, pay in missing:
+                items.append({'checkout_id': co.get('id'), 'amount': (co.get('amount_money') or {}).get('amount', 0) / 100.0,
+                              'when': co.get('created_at') or '',
+                              'name': names.get(pid) or ('Person ' + str(pid)), 'org': orgs.get(oid) or ('Involvement ' + str(oid)),
+                              'note': co.get('note') or ''})
+            return self._sq_out({'items': items, 'refunds': self._sq_unrecorded_refunds()})
+
+        # ------------------------------------------------------------ refunds (2.8.0)
+        def _sq_tx(self, tx_num):
+            """A TouchPoint payment line and whose it is: {id, amt, msg, pid, oid, name, org, date}, or None.
+            The person is the one on that registration whose name the line was written under."""
+            try:
+                n = int(tx_num)
+            except Exception:
+                return None
+            t = q.QuerySqlTop1("SELECT TOP 1 t.Id, t.amt, ISNULL(t.[Message], '') Msg, ISNULL(t.OrgId, 0) OrgId, "
+                               "ISNULL(t.OriginalId, t.Id) RegId, ISNULL(t.Name, '') TName, "
+                               "FORMAT(t.TransactionDate, 'yyyy-MM-dd') D, ISNULL(o.OrganizationName, '') OrgName "
+                               "FROM dbo.[Transaction] t WITH (NOLOCK) "
+                               "LEFT JOIN Organizations o WITH (NOLOCK) ON o.OrganizationId = t.OrgId "
+                               "WHERE t.Id = %d AND t.voided IS NULL" % n)
+            if not t or not getattr(t, 'OrgId', 0):
+                return None
+            oid = int(t.OrgId)
+            p = q.QuerySqlTop1("SELECT TOP 1 ts.PeopleId, ISNULL(p.Name2, p.Name) Name2 FROM TransactionSummary ts WITH (NOLOCK) "
+                               "JOIN People p WITH (NOLOCK) ON p.PeopleId = ts.PeopleId "
+                               "WHERE ts.RegId = %d AND ts.IsLatestTransaction = 1 AND ts.OrganizationId = %d "
+                               "ORDER BY CASE WHEN p.Name = '%s' THEN 0 ELSE 1 END, ts.PeopleId"
+                               % (int(t.RegId), oid, unicode(t.TName or '').replace("'", "''")))
+            if not p or not getattr(p, 'PeopleId', 0):
+                return None
+            return {'id': n, 'amt': float(t.amt or 0), 'msg': unicode(t.Msg or ''), 'pid': int(p.PeopleId), 'oid': oid,
+                    'name': unicode(p.Name2 or ''), 'org': unicode(t.OrgName or ''), 'date': unicode(t.D or '')}
+
+        def _sq_is_member(self, pid, oid):
+            return bool(q.QuerySqlTop1("SELECT TOP 1 PeopleId FROM OrganizationMembers WITH (NOLOCK) "
+                                       "WHERE PeopleId = %d AND OrganizationId = %d" % (int(pid), int(oid))))
+
+        def _sq_due(self, pid, oid):
+            try:
+                r = q.QuerySqlTop1("SELECT SUM(ISNULL(IndDue, 0)) AS B FROM dbo.TransactionSummary WITH (NOLOCK) "
+                                   "WHERE PeopleId = %d AND OrganizationId = %d" % (int(pid), int(oid)))
+                return float(getattr(r, 'B', 0) or 0) if r else 0.0
+            except Exception:
+                return None
+
+        def _sq_square_payment(self, tx):
+            """(payment id, Square's payment, cents paid, cents already refunded, currency) for a
+            recorded card payment line. Raises PMSquareError with what is wrong."""
+            payid = pm_sq_pay_id_from_msg(tx['msg'])
+            if not payid or tx['amt'] <= 0:
+                raise PMSquareError('Only Square card payments can be refunded here.')
+            pay = pm_sq('GET', '/v2/payments/' + payid).get('payment') or {}
+            money = pay.get('amount_money') or {}
+            return (payid, pay, int(money.get('amount') or 0),
+                    int((pay.get('refunded_money') or {}).get('amount') or 0), money.get('currency') or 'USD')
+
+        def _sq_refund_post(self, pid, oid, payid, rid, cents, reason, mode, card, later=False):
+            """Record a Square refund in TouchPoint. 'owe': one line, the amount goes back on their
+            balance. 'zero': that line plus an ADJ| line reducing the fee by the same amount, so the
+            balance stays where it was. Returns (ok, warning or error, {refund_tx, adj_tx})."""
+            if pm_sq_refund_recorded(rid):
+                return (True, '', {'already': True})
+            who = pm_user_name() or 'Payment Manager'
+            why = pm_clean_reason(reason) or 'No reason given'
+            if later:
+                why += ' [refunded in Square, recorded later]'
+            amt = cents / 100.0
+            line = 'SQR|Refund of Square payment %s: %s (Square refund %s%s, by %s)' % (
+                payid, why, rid, (', ' + card) if card else '', who)
+            try:
+                tid = model.AddTransaction(int(pid), int(oid), -amt, line)
+            except Exception as e:
+                return (False, 'TouchPoint would not add the refund line: ' + unicode(e), {})
+            if not tid:
+                return (False, 'TouchPoint would not add the refund line (are they still in the involvement?).', {})
+            out = {'refund_tx': tid}
+            if mode == 'zero':
+                warn = ('The refund line was added, but the fee could not be reduced, so they now owe ' + pm_money(cents) +
+                        ' more. Use Adjust balance to credit it.')
+                try:
+                    adj = model.AdjustFee(int(pid), int(oid), amt, 'ADJ|Fee reduced by %s after Square refund %s: %s (by %s)'
+                                          % (pm_money(cents), rid, why, who))
+                except Exception:
+                    adj = None
+                if not adj:
+                    return (True, warn, out)
+                out['adj_tx'] = adj
+            return (True, '', out)
+
+        def process_sq_refund_info(self):
+            """What the Refund window needs: the payment, what Square has already refunded, what
+            can still be refunded, their balance, and earlier refund lines for this payment."""
+            tx = self._sq_tx(self._p('tx'))
+            if not tx:
+                return self._sq_fail('Could not find that payment in TouchPoint.')
+            try:
+                payid, pay, paid, refunded, cur = self._sq_square_payment(tx)
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e))
+            remaining = max(0, paid - refunded)
+            earlier = []
+            for r in q.QuerySql("SELECT FORMAT(TransactionDate, 'yyyy-MM-dd') D, amt, [Message] FROM dbo.[Transaction] WITH (NOLOCK) "
+                                "WHERE [Message] LIKE 'SQR|Refund of Square payment %s:%%' AND voided IS NULL ORDER BY TransactionDate" % pm_like_id(payid)):
+                earlier.append({'date': unicode(r.D or ''), 'amount': abs(float(r.amt or 0)),
+                                'note': unicode(r.Message or '')[len('SQR|'):]})
+            member = self._sq_is_member(tx['pid'], tx['oid'])
+            # Refunds Square made on this payment (in the Square Dashboard, say) that TouchPoint has
+            # no line for, however old: they can be recorded right here.
+            unrec = []
+            for rid in (pay.get('refund_ids') or [])[:20]:
+                rid = unicode(rid or '')
+                if not SQ_ID_RE.match(rid) or pm_sq_refund_recorded(rid):
+                    continue
+                try:
+                    rf = pm_sq('GET', '/v2/refunds/' + rid).get('refund') or {}
+                except PMSquareError:
+                    continue
+                if (rf.get('status') or '') in ('PENDING', 'COMPLETED'):
+                    unrec.append({'refund_id': rid, 'amount': int((rf.get('amount_money') or {}).get('amount') or 0) / 100.0,
+                                  'when': rf.get('created_at') or '', 'reason': rf.get('reason') or ''})
+            why = ''
+            if pay.get('status') != 'COMPLETED':
+                why = 'Square shows this payment as ' + unicode(pay.get('status') or 'unknown').lower() + ', so it cannot be refunded.'
+            elif remaining <= 0:
+                why = 'This payment has already been refunded in full.'
+            elif not member:
+                why = (tx['name'] or 'This person') + ' is no longer in ' + (tx['org'] or 'that involvement') + \
+                      ', so TouchPoint could not record a refund. Add them back first.'
+            return self._sq_out({'tx': tx['id'], 'name': tx['name'], 'org': tx['org'], 'date': tx['date'],
+                                 'paid': paid / 100.0, 'refunded': refunded / 100.0, 'remaining': remaining / 100.0,
+                                 'card': pm_sq_card_label(pay), 'balance': self._sq_due(tx['pid'], tx['oid']),
+                                 'earlier': earlier, 'unrecorded': unrec, 'member': member, 'can': not why, 'why': why})
+
+        def process_sq_refund(self):
+            """Refund some or all of a Square card payment to the card, then record it in TouchPoint."""
+            tx = self._sq_tx(self._p('tx'))
+            if not tx:
+                return self._sq_fail('Could not find that payment in TouchPoint.')
+            cents = pm_cents(self._p('amount'))
+            reason = pm_clean_reason(self._p('reason'))
+            mode = self._p('mode')
+            if mode not in ('owe', 'zero'):
+                return self._sq_fail('Choose what happens to their balance.')
+            if not reason:
+                return self._sq_fail('Say why it is being refunded. The reason goes in their payment history.')
+            if not cents or cents <= 0:
+                return self._sq_fail('Enter the amount to refund.')
+            if not self._sq_is_member(tx['pid'], tx['oid']):
+                return self._sq_fail((tx['name'] or 'This person') + ' is no longer in ' + (tx['org'] or 'that involvement') +
+                                     ', so TouchPoint could not record the refund. Add them back first. Nothing was refunded.')
+            try:
+                payid, pay, paid, refunded, cur = self._sq_square_payment(tx)
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e) + ' Nothing was refunded.')
+            if pay.get('status') != 'COMPLETED':
+                return self._sq_fail('Square shows this payment as ' + unicode(pay.get('status') or 'unknown').lower() +
+                                     ', so it cannot be refunded. Nothing was refunded.')
+            remaining = max(0, paid - refunded)
+            if cents > remaining:
+                return self._sq_fail(('This payment has already been refunded in full.' if remaining <= 0 else
+                                      'You can refund up to ' + pm_money(remaining) + ' of this payment.') + ' Nothing was refunded.')
+            key = self._p('key')
+            if not SQ_KEY_RE.match(key):
+                key = pm_new_key()
+            try:
+                rf = pm_sq('POST', '/v2/refunds', {'idempotency_key': key, 'payment_id': payid,
+                                                   'amount_money': {'amount': cents, 'currency': cur},
+                                                   'reason': reason[:190]}).get('refund') or {}
+            except PMSquareError as e:
+                return self._sq_fail('Square did not refund it. ' + unicode(e) + ' Nothing was changed.')
+            rid, st = rf.get('id') or '', rf.get('status') or ''
+            if not rid or st in ('REJECTED', 'FAILED'):
+                return self._sq_fail('Square did not refund it' + (' (' + st.lower() + ')' if st else '') +
+                                     '. Nothing was recorded in TouchPoint.')
+            got = int((rf.get('amount_money') or {}).get('amount') or cents)
+            card = pm_sq_card_label(pay)
+            ok, note, ids = self._sq_refund_post(tx['pid'], tx['oid'], payid, rid, got, reason, mode, card)
+            if not ok:
+                return self._sq_fail('Square refunded ' + pm_money(got) + (' to ' + card if card else '') + ' (refund ' + rid +
+                                     '), but TouchPoint did not record it: ' + note +
+                                     ' It is listed at the top of Payment Manager, where it can be recorded.', refunded=True)
+            return self._sq_out({'refund_id': rid, 'status': st, 'amount': got / 100.0, 'card': card, 'warning': note,
+                                 'balance': self._sq_due(tx['pid'], tx['oid']), 'mode': mode, 'name': tx['name']})
+
+        def _sq_unrecorded_refunds(self):
+            """Square refunds from the last 30 days, of card payments TouchPoint has (from Payment
+            Manager or OneVisit), that TouchPoint has no refund line for: refunded in the Square
+            Dashboard, or a refund here whose TouchPoint line failed. (Older ones show in that
+            payment's Refund window.)"""
+            from datetime import timedelta
+            since = (datetime.utcnow() - timedelta(days=30)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            try:
+                data = pm_sq('GET', '/v2/refunds?begin_time=' + since + '&sort_order=DESC&limit=100')
+            except PMSquareError:
+                return []
+            out = []
+            for r in data.get('refunds') or []:
+                if not isinstance(r, dict) or (r.get('status') or '') not in ('PENDING', 'COMPLETED'):
+                    continue
+                rid, payid = unicode(r.get('id') or ''), unicode(r.get('payment_id') or '')
+                if not SQ_ID_RE.match(rid) or not payid or pm_sq_refund_recorded(rid):
+                    continue
+                txn = pm_sq_recorded(payid)
+                tx = self._sq_tx(txn) if txn else None
+                if not tx:
+                    continue   # not a card payment Payment Manager or OneVisit recorded
+                out.append({'refund_id': rid, 'amount': int((r.get('amount_money') or {}).get('amount') or 0) / 100.0,
+                            'when': r.get('created_at') or '', 'name': tx['name'] or ('Person ' + str(tx['pid'])),
+                            'org': tx['org'], 'reason': r.get('reason') or '', 'tx': tx['id'], 'paid_date': tx['date']})
+            return out
+
+        def process_sq_refund_record(self):
+            """Record in TouchPoint a Square refund made outside this window (the 'not in TouchPoint' list)."""
+            rid = self._p('refund_id')
+            mode = self._p('mode')
+            if not SQ_ID_RE.match(rid):
+                return self._sq_fail('Missing the refund to record.')
+            if mode not in ('owe', 'zero'):
+                return self._sq_fail('Choose what happens to their balance.')
+            try:
+                rf = pm_sq('GET', '/v2/refunds/' + rid).get('refund') or {}
+            except PMSquareError as e:
+                return self._sq_fail(unicode(e))
+            if (rf.get('status') or '') not in ('PENDING', 'COMPLETED'):
+                return self._sq_fail('Square shows this refund as ' + unicode(rf.get('status') or 'unknown').lower() + ', so there is nothing to record.')
+            payid = unicode(rf.get('payment_id') or '')
+            txn = pm_sq_recorded(payid)
+            tx = self._sq_tx(txn) if txn else None
+            if not tx:
+                return self._sq_fail('This refund is for a payment TouchPoint does not have.')
+            if not self._sq_is_member(tx['pid'], tx['oid']):
+                return self._sq_fail((tx['name'] or 'This person') + ' is no longer in ' + (tx['org'] or 'that involvement') +
+                                     ', so TouchPoint could not record it. Add them back first.')
+            card = ''
+            try:
+                card = pm_sq_card_label(pm_sq('GET', '/v2/payments/' + payid).get('payment') or {})
+            except PMSquareError:
+                pass
+            cents = int((rf.get('amount_money') or {}).get('amount') or 0)
+            if cents <= 0:
+                return self._sq_fail('Square shows no amount on this refund.')
+            ok, note, ids = self._sq_refund_post(tx['pid'], tx['oid'], payid, rid, cents,
+                                                 rf.get('reason') or 'Refunded in Square', mode, card, later=True)
+            if not ok:
+                return self._sq_fail(note)
+            return self._sq_out({'warning': note, 'balance': self._sq_due(tx['pid'], tx['oid']), 'already': bool(ids.get('already'))})
 
         def process_resend_email(self):
             """Process email resend request"""
@@ -2002,6 +4599,8 @@ try:
                         type_clauses.append("(t.[Message] LIKE '" + pm_csh + "%'" + amt_sign + ")")
                 if 'credit' in selected_types or 'creditcard' in selected_types or 'cc' in selected_types:
                     type_clauses.append("(t.[Message] LIKE 'Response%'" + amt_sign + ")")
+                if 'square' in selected_types:
+                    type_clauses.append("(t.[Message] LIKE 'SQR|%'" + amt_sign + ")")
                 if 'coupon' in selected_types:
                     # Coupons identified by TransactionId; sign filter
                     # applies the same way.
@@ -2016,6 +4615,7 @@ try:
                         "(t.amt > 0 "
                         "  AND t.[Message] NOT LIKE 'CHK%' "
                         "  AND t.[Message] NOT LIKE 'CSH%' "
+                        "  AND t.[Message] NOT LIKE 'SQR|%' "
                         "  AND t.[Message] NOT LIKE 'Response%' "
                         "  AND t.TransactionId NOT LIKE 'Coupon%' "
                         "  AND ISNULL(t.[Message], '') NOT LIKE 'ADJ|%' "
@@ -2041,6 +4641,8 @@ try:
                         refund_methods.append("t.[Message] LIKE 'Response%'")
                     if 'coupon' not in selected_types:
                         refund_methods.append("t.TransactionId LIKE 'Coupon%'")
+                    if 'square' not in selected_types:
+                        refund_methods.append("t.[Message] LIKE 'SQR|%'")
                     if refund_methods:
                         type_clauses.append(
                             "(t.amt < 0 AND (" + " OR ".join(refund_methods) + "))"
@@ -2060,6 +4662,7 @@ try:
                 sql = """
                     SELECT
                         t.TransactionId,
+                        t.Id                      AS TxNum,
                         ISNULL(NULLIF(t.Name, ''), ISNULL(p.Name, '')) AS PersonName,
                         ISNULL(p.PeopleId, 0)     AS PeopleId,
                         ISNULL(p.EmailAddress, '') AS Email,
@@ -2071,6 +4674,8 @@ try:
                         CASE WHEN t.[Message] LIKE 'CHK%' AND t.amt < 0 THEN 'Check Refund'
                              WHEN t.[Message] LIKE 'CSH%' AND t.amt < 0 THEN 'Cash Refund'
                              WHEN t.[Message] LIKE 'Response%' AND t.amt < 0 THEN 'Refund'
+                             WHEN t.[Message] LIKE 'SQR|%' AND t.amt < 0 THEN 'Square Refund'
+                             WHEN t.[Message] LIKE 'SQR|%' THEN 'Card (Square)'
                              WHEN t.[Message] LIKE 'CHK%' THEN 'Check'
                              WHEN t.[Message] LIKE 'CSH%' THEN 'Cash'
                              WHEN t.[Message] LIKE 'Response%' THEN 'Credit Card'
@@ -2137,7 +4742,7 @@ try:
                     # Source = 'pm' when message begins with PM's exact
                     # signature (CHK|... / CSH|...). Anything else came
                     # from elsewhere -- batch entry, sync, etc.
-                    src = 'pm' if (msg.startswith(pm_chk) or msg.startswith(pm_csh)) else 'external'
+                    src = 'pm' if (msg.startswith(pm_chk) or msg.startswith(pm_csh) or msg.startswith('SQR|')) else 'external'
                     # Extract the staff note from the Message so the row
                     # list can show "Added banquet via phone call" instead
                     # of a hex TransactionId. Skips CC gateway noise.
@@ -2148,6 +4753,7 @@ try:
                         note = msg.strip()
                     rows.append({
                         'transactionId': txid,
+                        'txNum':         self.safe_get_attr(r, 'TxNum', 0),
                         'person':        self.safe_get_attr(r, 'PersonName', ''),
                         'peopleId':      self.safe_get_attr(r, 'PeopleId', 0),
                         'email':         self.safe_get_attr(r, 'Email', ''),
@@ -2181,6 +4787,10 @@ try:
                 try:
                     raw_dt = repr(getattr(model.Data, 'date_to', None))
                 except: raw_dt = '<read-error>'
+                try:
+                    rows = pm_receipt_links(rows)
+                except Exception:
+                    pass   # the list still shows; only the refund notes are missing
                 diag = {'totalTxns': 0, 'chkCount': 0, 'cshCount': 0, 'ccCount': 0,
                         'couponCount': 0, 'otherCount': 0, 'pmCount': 0, 'extCount': 0,
                         'nonZeroAmt': 0, 'latestTxnDate': '',
@@ -2293,6 +4903,18 @@ try:
             if staff_note:
                 details_html += ('<br><span style="color:#666;font-size:13px;font-style:italic;">'
                                  'Note: ' + staff_note + '</span>')
+            # 2.8.0: a Square card payment lists the refunds recorded against it
+            sq_pay = pm_sq_pay_id_from_msg(raw_msg)
+            if sq_pay:
+                refs = pm_sq_refunds_of(sq_pay)
+                for rf in refs:
+                    details_html += ('<br><span style="color:#a8071a;font-size:13px;">Refunded ' + pm_money(int(round(rf['amount'] * 100))) +
+                                     ' on ' + pm_h(rf['date']) + (' to ' + pm_h(rf['card']) if rf['card'] else '') +
+                                     (': ' + pm_h(rf['reason']) if rf['reason'] else '') + '</span>')
+                if refs:
+                    left = max(0.0, abs(float(row.get('amount') or 0)) - sum(rf['amount'] for rf in refs))
+                    details_html += ('<br><span style="font-size:13px;"><strong>Paid after refunds: ' +
+                                     pm_money(int(round(left * 100))) + '</strong></span>')
             charge_notes_full = charge_notes + details_html
             # Bulletproof balance lookup (legacy get_current_balance has
             # an except:return 0.0 that swallows IronPython attribute
@@ -2315,6 +4937,9 @@ try:
                             cur_balance = float(raw_b)
                 except:
                     cur_balance = 0.0
+            refund = pm_sq_refund_parts(raw_msg)
+            if refund:
+                return self._build_refund_notice_html(row, refund, cur_balance, sender)
             body = tpl
             body = body.replace('{name}',         str(row.get('person', '')))
             body = body.replace('{chargeNotes}',  charge_notes_full)
@@ -2330,12 +4955,41 @@ try:
             banner = ("<div style=\"background:#fff4ce;border:1px solid #f4d35e;"
                       "padding:8px 12px;border-radius:4px;font-size:12px;"
                       "color:#7a5c00;margin-bottom:12px;\">"
-                      "<strong>Duplicate Receipt</strong> &mdash; original payment "
+                      "<strong>Duplicate Receipt.</strong> Original payment "
                       "recorded " + str(row.get('tranDate', '')) + ". "
                       "Balance shown reflects today's account state, not the "
                       "balance at the time of the original transaction."
                       "</div>")
             return banner + body
+
+        def _build_refund_notice_html(self, row, refund, cur_balance, sender):
+            """A Square refund line as a refund notice (Print, Email, Customize): what was refunded,
+            to which card, for what, the reason, and their balance today."""
+            org = pm_h(row.get('orgName', '') or 'your registration')
+            amt = pm_money(int(round(abs(float(row.get('amount') or 0)) * 100)))
+            paid = ''
+            try:
+                txn = pm_sq_recorded(refund['payid'])
+                if txn:
+                    pr = q.QuerySqlTop1("SELECT TOP 1 amt, FORMAT(TransactionDate, 'yyyy-MM-dd') D FROM dbo.[Transaction] WITH (NOLOCK) WHERE Id = %d" % int(txn))
+                    if pr:
+                        paid = ', from your ' + pm_h(getattr(pr, 'D', '') or '') + ' payment of ' + pm_money(int(round(abs(float(getattr(pr, 'amt', 0) or 0)) * 100)))
+            except Exception:
+                paid = ''
+            banner = ('<div style="background:#fff4ce;border:1px solid #f4d35e;padding:8px 12px;border-radius:4px;'
+                      'font-size:12px;color:#7a5c00;margin-bottom:12px;"><strong>Copy of a refund notice.</strong> '
+                      'Refund recorded ' + pm_h(row.get('tranDate', '')) + '. The balance shown is today\'s.</div>')
+            return (banner +
+                    '<div style="font-family:Segoe UI,Tahoma,Arial,sans-serif;color:#333;max-width:600px;">'
+                    '<h2 style="color:#1f4e79;margin:0 0 14px;">Refund</h2>'
+                    '<p>Hi ' + pm_h(row.get('person', '') or 'there') + ',</p>'
+                    '<p>We refunded <strong>' + amt + '</strong>' + (' to your card (' + pm_h(refund['card']) + ')' if refund['card'] else ' to your card') +
+                    ' for <strong>' + org + '</strong>' + paid + '.</p>' +
+                    ('<p>Reason: ' + pm_h(refund['reason']) + '</p>' if refund['reason'] else '') +
+                    '<p>It may take several business days to show on your card statement.</p>'
+                    '<p>Balance for ' + org + ': <strong>' + pm_money(int(round(float(cur_balance or 0) * 100))) + '</strong></p>'
+                    '<p style="font-size:13px;color:#666;margin-top:24px;">' + pm_h(sender.get('sender_alias', '')) + '<br>' +
+                    pm_h(sender.get('sender_email', '')) + '<br>' + pm_h(sender.get('sender_phone', '')) + '</p></div>')
 
         def process_reprint_receipt(self):
             """Reprint mode: 'email' fires the receipt to the payer's
@@ -2359,7 +5013,9 @@ try:
                         t.amt                     AS Amount,
                         FORMAT(t.TransactionDate, 'yyyy-MM-dd HH:mm') AS TranDate,
                         FORMAT(t.TransactionDate, 'yyyy-MM-dd') AS TranDateOnly,
-                        CASE WHEN t.[Message] LIKE 'CHK%' THEN 'Check'
+                        CASE WHEN t.[Message] LIKE 'SQR|%' AND t.amt < 0 THEN 'Square Refund'
+                             WHEN t.[Message] LIKE 'SQR|%' THEN 'Card (Square)'
+                             WHEN t.[Message] LIKE 'CHK%' THEN 'Check'
                              WHEN t.[Message] LIKE 'CSH%' THEN 'Cash'
                              WHEN t.[Message] LIKE 'Response%' THEN 'Credit Card'
                              WHEN t.TransactionId LIKE 'Coupon%' THEN 'Coupon'
@@ -2383,7 +5039,7 @@ try:
                     ) ts
                     LEFT JOIN People p ON p.PeopleId = ts.PeopleId
                     LEFT JOIN Organizations o ON o.OrganizationId = ts.OrganizationId
-                    WHERE t.TransactionId = '""" + tx_id.replace("'", "''") + """'
+                    WHERE """ + pm_tx_where(tx_id) + """
                 """
                 rows = list(q.QuerySql(sql))
                 if not rows:
@@ -2413,7 +5069,7 @@ try:
                     pm_chk = settings.get('checkPaymentType') or CHECK_PAYMENT_TYPE
                     pm_csh = settings.get('cashPaymentType')  or CASH_PAYMENT_TYPE
                     msg = str(self.safe_get_attr(r, 'Message', '') or '')
-                    if not (msg.startswith(pm_chk) or msg.startswith(pm_csh)):
+                    if not (msg.startswith(pm_chk) or msg.startswith(pm_csh) or msg.startswith('SQR|')):
                         return self.create_json_response(False,
                             "This payment was not recorded through Payment Manager. "
                             "No original receipt was sent, so a duplicate cannot be emailed. "
@@ -2422,6 +5078,8 @@ try:
                         return self.create_json_response(False, "No email on file for " + str(row.get('person', '')))
                     sender = settings.get('defaultSender') or DEFAULT_EMAIL_SENDER
                     subject = "Receipt (duplicate) -- " + str(row.get('paymentType', '')) + " payment on " + str(row.get('tranDateOnly', ''))
+                    if pm_sq_refund_parts(msg):
+                        subject = 'Refund for ' + str(row.get('orgName', '') or 'your registration')
                     try:
                         model.Email(
                             int(row.get('peopleId') or 0),
@@ -2431,7 +5089,8 @@ try:
                             subject,
                             body
                         )
-                        return self.create_json_response(True, "Receipt emailed to " + str(row.get('email')))
+                        return self.create_json_response(True, ("Refund notice" if pm_sq_refund_parts(msg) else "Receipt") +
+                                                         " emailed to " + str(row.get('email')))
                     except Exception as e:
                         return self.create_json_response(False, "Email failed: " + str(e))
                 # mode == 'html' -- return for popup print.
@@ -2439,6 +5098,8 @@ try:
                 # subject + recipient email so the JS can pre-fill the
                 # Customize modal.
                 subject = 'Receipt (duplicate) -- ' + str(row.get('paymentType', '')) + ' payment on ' + str(row.get('tranDateOnly', ''))
+                if pm_sq_refund_parts(row.get('message', '')):
+                    subject = 'Refund for ' + str(row.get('orgName', '') or 'your registration')
                 return self.create_json_response(True, "ok", {
                     'html': body,
                     'subject': subject,
@@ -2496,7 +5157,7 @@ try:
                     FROM [Transaction] t
                     LEFT JOIN TransactionSummary ts ON ts.RegId = t.OriginalId AND ts.IsLatestTransaction = 1
                     LEFT JOIN People p ON p.PeopleId = ts.PeopleId
-                    WHERE t.TransactionId = '""" + tx_id.replace("'", "''") + """'
+                    WHERE """ + pm_tx_where(tx_id) + """
                 """
                 rows = list(q.QuerySql(sql))
                 if not rows:
@@ -2689,7 +5350,7 @@ try:
                 #    HTML error page, or a JSON error envelope when the
                 #    worker fails. Sanity-check before touching anything.
                 try:
-                    new_code = model.RestGet(fetch_url, {})
+                    new_code = model.RestGet(fetch_url, ({'X-CmsHost': str(model.CmsHost or ''), 'X-TPxi-Script': DC_SCRIPT_ID, 'X-TPxi-Version': APP_VERSION} if str(model.Setting('TPxiSendHost', '1')).strip() not in ('0', 'false', 'False') else {}))
                 except Exception as fe:
                     return self.create_json_response(False,
                         "Couldn't reach the update server. " + str(fe) +
@@ -2725,12 +5386,17 @@ try:
                 #    marker. If the script is installed under a name we
                 #    couldn't auto-detect, the write went to the wrong
                 #    place and the running script is unchanged.
+                # 2.8.0: look for the NEW version. This used to check for the running version
+                # (APP_VERSION), which only passed when the new code happened to mention the old
+                # number somewhere, and the success message named the old version.
+                mv = re.search(r"^APP_VERSION\s*=\s*'([0-9.]+)'", new_code, re.M)
+                new_ver = mv.group(1) if mv else ''
                 try:
-                    written = model.PythonContent(target_name) or ''
-                    if APP_VERSION not in str(written):
+                    written = str(model.PythonContent(target_name) or '')
+                    if new_ver and ("APP_VERSION = '" + new_ver + "'") not in written:
                         return self.create_json_response(False,
-                            "Update wrote to '" + target_name + "' but the running version still shows " +
-                            APP_VERSION + ". This usually means the script is installed under a different "
+                            "Update wrote to '" + target_name + "' but that script does not show v" + new_ver +
+                            ". This usually means the script is installed under a different "
                             "name. Find your installed script under Admin > Advanced > Special Content > "
                             "Python and paste the latest code from " + fetch_url + " into it directly.")
                 except:
@@ -2738,7 +5404,7 @@ try:
                     # we trust the write succeeded.
                     pass
                 return self.create_json_response(True,
-                    "Updated " + target_name + " to v" + APP_VERSION +
+                    "Updated " + target_name + (" to v" + new_ver if new_ver else '') +
                     ". Reload the page (hard refresh with Ctrl+Shift+R or Cmd+Shift+R if the version doesn't change).")
             except Exception as e:
                 return self.create_json_response(False, "Update failed: " + str(e))
@@ -3802,7 +6468,7 @@ try:
                         the payer, or <strong>Customize</strong> to add a personal note and send
                         to any email. Re-emailed receipts use the original template with a
                         "Duplicate Receipt" banner so the recipient knows it isn't a new charge.
-                        <em>Email is only enabled for check / cash payments recorded through
+                        <em>Email is only enabled for check, cash and Square card payments recorded through
                         Payment Manager</em>; all others are view / print or Customize-and-send.
                     </p>
                     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;
@@ -3837,6 +6503,9 @@ try:
                                     </label>
                                     <label style="display:flex;align-items:center;gap:6px;padding:3px 0;cursor:pointer;font-size:13px;font-weight:400;">
                                         <input type="checkbox" class="rcpt-type-cb" value="credit" checked> Credit Card
+                                    </label>
+                                    <label style="display:flex;align-items:center;gap:6px;padding:3px 0;cursor:pointer;font-size:13px;font-weight:400;" title="Card payments taken on a Square Terminal from Payment Manager">
+                                        <input type="checkbox" class="rcpt-type-cb" value="square" checked> Square Terminal
                                     </label>
                                     <label style="display:flex;align-items:center;gap:6px;padding:3px 0;cursor:pointer;font-size:13px;font-weight:400;">
                                         <input type="checkbox" class="rcpt-type-cb" value="coupon" checked> Coupon
@@ -3904,15 +6573,25 @@ try:
                 '&#9888;&#65039; Payment Manager setup incomplete</div>'
                 '<ul style="margin:0 0 6px 22px;padding:0;font-size:13px;">' + ''.join(rows) + '</ul>'
                 '<div style="font-size:11px;color:#7a5c00;font-style:italic;">'
-                'Click <strong>Settings</strong> above to fix. The drill-down still works, but the items above are limited until configured.</div>'
+                'Use <strong>Open Settings</strong> to fix these. Everything else still works in the meantime.</div>'
                 '</div>'
                 '<button onclick="openSettings()" style="background:#1f4e79;color:#fff;border:0;padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:600;white-space:nowrap;">&#9881; Open Settings</button>'
                 '</div></div></div>'
             )
 
+        def _pm_boot(self):
+            """What the page script needs to know. Never includes the Square token."""
+            try:
+                sq = self._sq_public(pm_sq_config())
+            except Exception:
+                sq = {'ready': False, 'devices': [], 'admin': False}
+            return ('<script>window.PM_BOOT=' + pm_safe_json({'program': str(self.program_id or ''), 'sq': sq,
+                                                             'admin': pm_has_role(PM_ADMIN_ROLES),
+                                                             'canRefund': pm_has_role(PM_REFUND_ROLES)}) + ';</script>')
+
         def render_page_structure(self, content):
             """Render the complete page with navigation and styling"""
-            return """
+            return '<div id="pm">' + PM_CSS + self._pm_boot() + """
             <script>
             // Helper function to get the correct form submission URL
             function getPyScriptAddress() {{
@@ -3950,12 +6629,12 @@ try:
             
             function viewPrograms() {{
                 showLoading();
-                window.location.href = window.location.pathname + '?action=programs';
+                pmGo(window.location.pathname + '?action=programs');
             }}
             
             function viewDivisions(programId) {{
                 showLoading();
-                window.location.href = window.location.pathname + '?action=divisions&ProgramID=' + programId;
+                pmGo(window.location.pathname + '?action=divisions&ProgramID=' + programId);
             }}
             
             function viewPayers(orgId, programId) {{
@@ -3963,12 +6642,12 @@ try:
                 var url = window.location.pathname + '?action=payers';
                 if (orgId && orgId !== 'null') url += '&OrganizationId=' + orgId;
                 if (programId && programId !== 'null') url += '&ProgramID=' + programId;
-                window.location.href = url;
+                pmGo(url);
             }}
 
             function viewUnassignedPayers() {{
                 showLoading();
-                window.location.href = window.location.pathname + '?action=payers&unassigned=1';
+                pmGo(window.location.pathname + '?action=payers&unassigned=1');
             }}
 
             // v2.6: Payment History navigation. Mirrors the Outstanding
@@ -3980,7 +6659,7 @@ try:
                 var url = window.location.pathname + '?action=history_programs';
                 if (dateFrom) url += '&from=' + encodeURIComponent(dateFrom);
                 if (dateTo)   url += '&to='   + encodeURIComponent(dateTo);
-                window.location.href = url;
+                pmGo(url);
             }}
 
             function viewHistoryDivisions(programId, dateFrom, dateTo) {{
@@ -3988,7 +6667,7 @@ try:
                 var url = window.location.pathname + '?action=history_divisions&ProgramID=' + programId;
                 if (dateFrom) url += '&from=' + encodeURIComponent(dateFrom);
                 if (dateTo)   url += '&to='   + encodeURIComponent(dateTo);
-                window.location.href = url;
+                pmGo(url);
             }}
 
             function viewHistoryPayers(orgId, programId, dateFrom, dateTo, unassigned) {{
@@ -3999,13 +6678,13 @@ try:
                 if (unassigned)                          url += '&unassigned=1';
                 if (dateFrom) url += '&from=' + encodeURIComponent(dateFrom);
                 if (dateTo)   url += '&to='   + encodeURIComponent(dateTo);
-                window.location.href = url;
+                pmGo(url);
             }}
             
             // --- Modernization additions: Receipts, Settings, Help, Auto-update -----
             function viewReceipts() {{
                 showLoading();
-                window.location.href = window.location.pathname + '?action=receipts';
+                pmGo(window.location.pathname + '?action=receipts');
             }}
 
             function pmEsc(s) {{
@@ -4074,7 +6753,7 @@ try:
                 var boxes = document.querySelectorAll('.rcpt-type-cb');
                 var picked = [];
                 var labels = [];
-                var nameByVal = {{ check:'Check', cash:'Cash', credit:'Credit Card', coupon:'Coupon', other:'Other', refund:'Refund' }};
+                var nameByVal = {{ check:'Check', cash:'Cash', credit:'Credit Card', square:'Square Terminal', coupon:'Coupon', other:'Other', refund:'Refund' }};
                 for (var i = 0; i < boxes.length; i++) {{
                     if (boxes[i].checked) {{
                         picked.push(boxes[i].value);
@@ -4205,8 +6884,9 @@ try:
                             html += '<tr' + (isPM ? '' : ' style="background:#fffaf0;"') + '>';
                             html += '<td>' + pmEsc(r.tranDate) + '</td>';
                             var ptColors = {{ 'Check':'#cfe3ff', 'Cash':'#d4edda', 'Credit Card':'#ffe6cc', 'Coupon':'#f3e5f5', 'Other Payment':'#e2e3e5',
+                                              'Card (Square)':'#e0e7ff', 'Square Refund':'#f8d7da',
                                               'Refund':'#f8d7da', 'Check Refund':'#f8d7da', 'Cash Refund':'#f8d7da' }};
-                            var ptFgColors = {{ 'Refund':'#a8071a', 'Check Refund':'#a8071a', 'Cash Refund':'#a8071a' }};
+                            var ptFgColors = {{ 'Refund':'#a8071a', 'Check Refund':'#a8071a', 'Cash Refund':'#a8071a', 'Square Refund':'#a8071a' }};
                             var ptBg = ptColors[r.paymentType] || '#e9ecef';
                             var ptFg = ptFgColors[r.paymentType] || '#1f4e79';
                             var last4 = (r.last4cc || r.last4ach || '').toString().trim();
@@ -4248,7 +6928,7 @@ try:
                             }} else {{
                                 subLine = txIdShort;
                             }}
-                            html += '<td>' + pmEsc(r.person) + '<div style="' + subStyle + '" title="Transaction ID: ' + pmEsc(r.transactionId) + (r.note ? ' | Full note: ' + pmEsc(r.note) : '') + '">' + pmEsc(subLine) + '</div></td>';
+                            html += '<td>' + pmEsc(r.person) + '<div style="' + subStyle + '" title="Transaction ID: ' + pmEsc(r.transactionId) + (r.note ? ' | Full note: ' + pmEsc(r.note) : '') + '">' + pmEsc(subLine) + '</div>' + (window.pmSqRowNote ? window.pmSqRowNote(r) : '') + '</td>';
                             html += '<td style="text-align:right;font-weight:600;">' + pmFmtMoney(r.amount) + '</td>';
                             // Involvement cell -- always surface who was
                             // registered. Single name when it's just the
@@ -4264,12 +6944,13 @@ try:
                             html += '<td style="font-size:12px;">' + (hasEmail ? pmEsc(r.email) : '<span style="color:#999;font-style:italic;">none</span>') + '</td>';
                             html += '<td style="white-space:nowrap;">';
                             var escTxId = pmEsc(r.transactionId).replace(/\\\\/g, '\\\\\\\\').replace(/\\'/g, "\\\\\\'");
+                            if (r.txNum) escTxId = '#' + Number(r.txNum);   // unique; TransactionId repeats for every payment one person records
                             html += '<button class="btn btn-sm btn-secondary" onclick="reprintReceiptPrint(\\'' + escTxId + '\\')" style="padding:3px 8px;font-size:11px;"><i class="fa fa-print"></i> Print</button> ';
                             // Email + Customize buttons: both require
                             // PM-origin AND a valid email-on-file.
                             var emailDisabledReason = '';
                             var isRefund = (String(r.paymentType || '').indexOf('Refund') >= 0);
-                            if (isRefund) emailDisabledReason = 'This is a refund -- emailing a payment receipt would be misleading';
+                            if (isRefund && r.paymentType !== 'Square Refund') emailDisabledReason = 'This is a refund -- emailing a payment receipt would be misleading';
                             else if (!isPM) emailDisabledReason = 'Recorded outside Payment Manager -- no original receipt was sent';
                             else if (!hasEmail) emailDisabledReason = 'No email on file';
                             var emailDisabled = !!emailDisabledReason;
@@ -4280,6 +6961,7 @@ try:
                             // direct Email button, it's not a duplicate
                             // of an original PM send.
                             html += '<button class="btn btn-sm" onclick="reprintReceiptCustomize(\\'' + escTxId + '\\')" style="padding:3px 8px;font-size:11px;background:#6c757d;color:#fff;border:none;" title="Edit the receipt before sending or printing -- add a personal note, change wording, send to any email."><i class="fa fa-edit"></i> Customize</button>';
+                            html += (window.pmSqRefundBtn ? window.pmSqRefundBtn(r) : '');
                             html += '</td>';
                             html += '</tr>';
                         }}
@@ -4305,7 +6987,7 @@ try:
             }}
 
             function reprintReceiptEmail(txId) {{
-                if (!confirm('Re-email this receipt to the payer on file?')) return;
+                if (!pmAsk('Re-email this receipt to the payer on file?', reprintReceiptEmail, arguments, 'Email it')) return;
                 _reprintInvoke(txId, 'email', function(d) {{ showAlert(d.message || 'Sent', 'success'); }});
             }}
 
@@ -4435,7 +7117,7 @@ try:
                 if (isOverride && pmCustomOnFileEmail) {{
                     confirmMsg += '\\n\\nNote: this is NOT the email on file (' + pmCustomOnFileEmail + ').';
                 }}
-                if (!confirm(confirmMsg)) return;
+                if (!pmAsk(confirmMsg, pmCustomSend, arguments, 'Send')) return;
                 var btn = document.getElementById('pmCustomSendBtn');
                 if (btn) {{ btn.disabled = true; btn.textContent = 'Sending...'; }}
                 var fd = new FormData();
@@ -4466,8 +7148,9 @@ try:
             // --- Settings modal --------------------------------------------------
             var pmSettings = null;
             var pmTemplates = {{}};
-            function openSettings() {{
+            function openSettings(tab) {{
                 document.getElementById('pmSettingsModal').style.display = 'flex';
+                if (window.pmSetTab) pmSetTab(tab === 'square' ? 'square' : 'email');
                 var fd = new FormData();
                 fd.append('action', 'load_settings');
                 fetch(getPyScriptAddress(), {{ method: 'POST', body: fd }})
@@ -4554,7 +7237,7 @@ try:
             }}
 
             function pmResetTemplate(which) {{
-                if (!confirm('Restore the built-in default for this template? Your current changes will be discarded (you can still Save to keep the default as your custom template).')) return;
+                if (!pmAsk('Put back the built-in template? Your changes in the editor are replaced. Nothing is saved until you press Save.', pmResetTemplate, arguments, 'Put it back')) return;
                 var fd = new FormData();
                 fd.append('action', 'reset_template');
                 fd.append('which', which);
@@ -4623,10 +7306,14 @@ try:
                 tbody.innerHTML = html;
             }}
 
-            function pmAddSender() {{
+            function pmAddSender(pid) {{
                 if (!pmSettings) return;
-                var pid = prompt('Program ID for this sender override:');
-                if (!pid) return;
+                if (pid === undefined) {{
+                    pmDialog({{title: 'Add a sender for one program', msg: 'Program ID (the number at the end of the program address in TouchPoint):',
+                               input: true, placeholder: '1109', ok: 'Add',
+                               onOk: function(v) {{ v = (v || '').trim(); if (v) pmAddSender(v); }}}});
+                    return;
+                }}
                 pmSettings.senders = pmSettings.senders || {{}};
                 if (pmSettings.senders[pid]) {{ showAlert('Program ID already has an override', 'warning'); return; }}
                 pmSettings.senders[pid] = {{ sender_id:'', sender_email:'', sender_alias:'', email_title:'', sender_phone:'' }};
@@ -4635,7 +7322,7 @@ try:
 
             function pmRemoveSender(key) {{
                 if (!pmSettings || !pmSettings.senders) return;
-                if (!confirm('Remove the sender override for Program ' + key + '?')) return;
+                if (!pmAsk('Remove the sender for program ' + key + '?', pmRemoveSender, arguments, 'Remove', true)) return;
                 delete pmSettings.senders[key];
                 pmRenderSendersTable();
             }}
@@ -4722,45 +7409,58 @@ try:
             var PM_APP_VERSION = '{3}';
             var PM_DC_SCRIPT_ID = '{4}';
             var PM_DC_API_BASE = '{5}';
+            // A newer Payment Manager on the TPxi script service (the same check as TPxi Statement
+            // Audit): asked from the browser, offered only when the published version is NEWER,
+            // compared number by number so 2.10.0 beats 2.9.0 and a copy ahead of what is
+            // published (one being tested) is never offered an older build.
+            function pmVerCmp(a, b) {{
+                var x = String(a || '').split('.'), y = String(b || '').split('.');
+                for (var i = 0; i < Math.max(x.length, y.length); i++) {{
+                    var p = parseInt(x[i], 10) || 0, q = parseInt(y[i], 10) || 0;
+                    if (p !== q) return p > q ? 1 : -1;
+                }}
+                return 0;
+            }}
             function pmCheckUpdate() {{
                 try {{
                     var xhr = new XMLHttpRequest();
-                    xhr.open('GET', PM_DC_API_BASE + '/script-versions', true);
+                    xhr.open('GET', PM_DC_API_BASE + '/script-versions?s=' + encodeURIComponent(PM_DC_SCRIPT_ID) + '&v=' + encodeURIComponent(PM_APP_VERSION), true);
                     xhr.timeout = 5000;
                     xhr.onreadystatechange = function() {{
                         if (xhr.readyState !== 4 || xhr.status !== 200) return;
                         try {{
                             var v = JSON.parse(xhr.responseText)[PM_DC_SCRIPT_ID];
-                            if (v && v !== PM_APP_VERSION) {{
-                                var b = document.getElementById('pmUpdateBanner');
-                                if (b) {{
-                                    b.innerHTML = '<div style="background:#e8f0fd;border:1px solid #cfe3ff;border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:10px;">'
-                                        + '<div style="font-size:18px;">&#128640;</div>'
-                                        + '<div style="flex:1;font-size:12px;color:#0078d4;"><strong>Update available</strong> &mdash; you have <code>v' + PM_APP_VERSION + '</code>, latest is <code>v' + v + '</code>. Saved settings preserved.</div>'
-                                        + '<button onclick="pmApplyUpdate()" style="padding:6px 14px;background:#0078d4;color:#fff;border:0;border-radius:4px;cursor:pointer;">Update Now</button>'
-                                        + '</div>';
-                                }}
-                            }}
+                            if (!v || pmVerCmp(v, PM_APP_VERSION) <= 0) return;
+                            var b = document.getElementById('pmUpdateBanner');
+                            if (!b) return;
+                            var can = !!(window.PM && window.PM.admin);
+                            b.innerHTML = '<div style="background:#e8f0fd;border:1px solid #cfe3ff;border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">'
+                                + '<div style="flex:1;min-width:220px;font-size:13px;color:#1f4e79;"><strong>A newer Payment Manager is out: ' + pmEsc(v) + '.</strong> You have ' + pmEsc(PM_APP_VERSION) + '. '
+                                + (can ? 'Updating replaces this script only; your settings are kept.' : 'Ask someone with the FinanceAdmin or Admin role to update it.') + '</div>'
+                                + (can ? '<button type="button" onclick="pmApplyUpdate()" style="padding:6px 14px;background:#1f4e79;color:#fff;border:0;border-radius:6px;cursor:pointer;">Update now</button>' : '')
+                                + '</div>';
                         }} catch(e) {{}}
                     }};
                     xhr.send();
                 }} catch(e) {{}}
             }}
             function pmApplyUpdate() {{
-                if (!confirm('Update Payment Manager to the latest version?')) return;
+                if (!pmAsk('Update Payment Manager to the newest version? Your settings are kept.', pmApplyUpdate, arguments, 'Update')) return;
+                // the name this script is saved under, from the page address (it may have been renamed)
+                var parts = location.pathname.split('/'), name = '';
+                for (var i = 0; i < parts.length; i++) {{ if (parts[i] === 'PyScriptForm' || parts[i] === 'PyScript') name = decodeURIComponent(parts[i + 1] || ''); }}
                 var fd = new FormData();
                 fd.append('action', 'apply_update');
+                if (name) fd.append('script_name', name);
                 fetch(getPyScriptAddress(), {{ method: 'POST', body: fd }})
                     .then(function(r){{ return r.text(); }})
                     .then(function(txt){{
                         try {{
                             var d = JSON.parse(txt);
-                            if (d.success) {{ alert(d.message || 'Updated'); window.location.reload(true); }}
+                            if (d.success) {{ pmNotice(d.message || 'Updated. The page will reload.'); setTimeout(function() {{ window.location.reload(true); }}, 1800); }}
                             else {{
-                                // Use alert() not toast so the full hint
-                                // (including manual-install URL) is
-                                // visible. Toasts truncate.
-                                alert(d.message || 'Update failed');
+                                // a notice, not a toast, so the manual-install address is not cut off
+                                pmNotice(d.message || 'Update failed');
                             }}
                         }} catch(e) {{ showAlert('Bad update response', 'danger'); }}
                     }});
@@ -4768,8 +7468,7 @@ try:
             window.addEventListener('load', pmCheckUpdate);
 
             function refreshData() {{
-                showLoading();
-                window.location.reload();
+                pmGo(window.location.href, false);
             }}
             
             function sendPaymentLink(payerId, orgId, payerName, amount, ccEmails, channel) {{
@@ -4783,7 +7482,7 @@ try:
                 formData.append('PayFee', amount);
                 formData.append('payerName', payerName);
                 formData.append('cc_emails', ccEmails || '');
-                formData.append('ProgramID', '{1}');
+                formData.append('ProgramID', pmCurrentProgram());
                 formData.append('PaymentDescription', '{2}');
                 formData.append('PaymentType', 'CreditCharge');
                 formData.append('channel', channel);
@@ -4843,7 +7542,7 @@ try:
                         + "adjustment so they no longer appear here. The original "
                         + "transactions stay in the payment history for audit.";
                 }}
-                if (!confirm(confirmMsg)) return;
+                if (!pmAsk(confirmMsg, pmZeroOutRefund, arguments, 'Zero out', true)) return;
                 var fd = new FormData();
                 fd.append('action', 'zero_out_refund');
                 fd.append('pid', payerId);
@@ -4950,12 +7649,17 @@ try:
                 document.getElementById('modal-name').value = payerName;
                 document.getElementById('modal-emails').value = '';
                 document.getElementById('modal-payer-info').textContent = payerName;
-                document.getElementById('modal-amount-due').textContent = '$' + amount.toFixed(2);
+                document.getElementById('modal-amount-due').textContent = pmFmtMoney(amount);
                 document.getElementById('PaidAmount').value = amount.toFixed(2);
+                if (window.pmPayReset) pmPayReset();
                 modal.style.display = 'flex';
             }}
             
             function closePaymentModal() {{
+                if (window.pmTermBusy && pmTermBusy()) {{
+                    pmNotice('The Terminal is still waiting for the card. Use "Cancel on the Terminal" first, or wait for it to finish.');
+                    return;
+                }}
                 var modal = document.getElementById('paymentModal');
                 if (modal) modal.style.display = 'none';
             }}
@@ -4968,7 +7672,11 @@ try:
                 var paymentType = paymentTypeEl ? paymentTypeEl.value : 'CHK|';
                 var paymentDesc = document.getElementById('PaymentDescription').value;
                 var paidAmount = document.getElementById('PaidAmount').value;
-                
+
+                if (paymentType === 'SQR|') {{
+                    pmTermStart(payerId, orgId, payerName, paymentDesc, paidAmount);
+                    return;
+                }}
                 if (!paymentDesc || !paidAmount) {{
                     showAlert('Please fill in all required fields', 'warning');
                     return;
@@ -4985,7 +7693,7 @@ try:
                 formData.append('PaymentType', paymentType);
                 formData.append('PaymentDescription', paymentDesc);
                 formData.append('PaidAmount', paidAmount);
-                formData.append('ProgramID', '{1}');
+                formData.append('ProgramID', pmCurrentProgram());
                 formData.append('cc_emails', '');
                 
                 fetch(getPyScriptAddress(), {{
@@ -5018,7 +7726,7 @@ try:
             
             function viewTransactions(payerId) {{
                 showLoading();
-                window.location.href = window.location.pathname + '?action=transactions&PeopleId=' + payerId;
+                pmGo(window.location.pathname + '?action=transactions&PeopleId=' + payerId);
             }}
 
             // Inline expand on the Outstanding cell. Shows the chain of
@@ -5131,16 +7839,16 @@ try:
             
             function viewEmails(payerId) {{
                 showLoading();
-                window.location.href = window.location.pathname + '?action=emails&PeopleId=' + payerId;
+                pmGo(window.location.pathname + '?action=emails&PeopleId=' + payerId);
             }}
             
             function previewEmail(messageId, peopleId) {{
                 showLoading();
-                window.location.href = window.location.pathname + '?action=email_preview&messageId=' + messageId + '&PeopleId=' + peopleId;
+                pmGo(window.location.pathname + '?action=email_preview&messageId=' + messageId + '&PeopleId=' + peopleId);
             }}
             
             function resendEmail(messageId, peopleId) {{
-                if (!confirm('Are you sure you want to resend this email?')) {{
+                if (!pmAsk('Resend this email?', resendEmail, arguments, 'Resend')) {{
                     return;
                 }}
                 
@@ -5179,265 +7887,10 @@ try:
             }}
             </script>
             
-            <style>
-            .pm-container {{
-                max-width: 1200px;
-                margin: 20px auto;
-                padding: 0 20px;
-                font-family: 'Segoe UI', Arial, sans-serif;
-            }}
-            .pm-header {{
-                background: #f8f9fa;
-                padding: 15px 20px;
-                border-radius: 8px;
-                margin-bottom: 20px;
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                border: 1px solid #dee2e6;
-            }}
-            .pm-header h3 {{
-                margin: 0;
-                color: #495057;
-                font-size: 1.5rem;
-            }}
-            .pm-actions {{
-                display: flex;
-                gap: 10px;
-            }}
-            .pm-search {{
-                margin-bottom: 20px;
-            }}
-            .pm-search .form-control {{
-                max-width: 400px;
-                padding: 8px 12px;
-                border: 1px solid #ced4da;
-                border-radius: 4px;
-                font-size: 14px;
-            }}
-            .pm-content {{
-                background: white;
-                border-radius: 8px;
-                overflow: hidden;
-                box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-                border: 1px solid #dee2e6;
-            }}
-            .pm-table {{
-                width: 100%;
-                border-collapse: collapse;
-                margin: 0;
-            }}
-            .pm-table th {{
-                background: #343a40;
-                color: white;
-                padding: 12px;
-                text-align: left;
-                font-weight: 600;
-                border: none;
-            }}
-            .pm-table td {{
-                padding: 12px;
-                border-bottom: 1px solid #dee2e6;
-                vertical-align: top;
-            }}
-            .pm-table tbody tr:hover {{
-                background-color: #f8f9fa;
-            }}
-            .pm-table tfoot {{
-                background: #f8f9fa;
-                font-weight: 600;
-            }}
-            .pm-table tfoot th {{
-                background: #e9ecef;
-                color: #495057;
-                text-align: left;
-            }}
-            .pm-table tfoot th.pm-currency {{
-                text-align: right;
-            }}
-            .pm-table tfoot th.pm-center {{
-                text-align: center;
-            }}
-            .pm-currency {{
-                text-align: right;
-                font-weight: 600;
-                color: #28a745;
-            }}
-            .pm-positive {{
-                color: #28a745;
-            }}
-            .pm-negative {{
-                color: #dc3545;
-            }}
-            .pm-center {{
-                text-align: center;
-            }}
-            .pm-contact {{
-                color: #6c757d;
-                font-size: 0.9em;
-                margin-top: 4px;
-            }}
-            .pm-muted {{
-                color: #6c757d;
-            }}
-            .pm-btn-group {{
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-                min-width: 120px;
-            }}
-            .btn {{
-                padding: 6px 12px;
-                border: 1px solid;
-                border-radius: 4px;
-                cursor: pointer;
-                text-decoration: none;
-                display: inline-block;
-                text-align: center;
-                font-size: 14px;
-                line-height: 1.4;
-                background: white;
-                transition: all 0.2s;
-            }}
-            .btn:hover {{
-                opacity: 0.8;
-                transform: translateY(-1px);
-            }}
-            .btn-primary {{
-                background: #007bff;
-                border-color: #007bff;
-                color: white;
-            }}
-            .btn-secondary {{
-                background: #6c757d;
-                border-color: #6c757d;
-                color: white;
-            }}
-            .btn-success {{
-                background: #28a745;
-                border-color: #28a745;
-                color: white;
-            }}
-            .btn-outline-primary {{
-                border-color: #007bff;
-                color: #007bff;
-            }}
-            .btn-outline-success {{
-                border-color: #28a745;
-                color: #28a745;
-            }}
-            .btn-outline-info {{
-                border-color: #17a2b8;
-                color: #17a2b8;
-            }}
-            .btn-outline-secondary {{
-                border-color: #6c757d;
-                color: #6c757d;
-            }}
-            .btn-sm {{
-                padding: 4px 8px;
-                font-size: 12px;
-            }}
-            .fa {{
-                margin-right: 4px;
-            }}
-            .pm-loading {{
-                position: fixed;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                background: rgba(255,255,255,0.8);
-                display: none;
-                align-items: center;
-                justify-content: center;
-                z-index: 9999;
-            }}
-            .pm-loading-spinner {{
-                text-align: center;
-                padding: 20px;
-                background: white;
-                border-radius: 8px;
-                box-shadow: 0 4px 8px rgba(0,0,0,0.2);
-            }}
-            .pm-hidden {{
-                display: none !important;
-            }}
-            .email-meta {{
-                margin-bottom: 30px;
-                padding: 20px;
-                background: #f8f9fa;
-                border-radius: 8px;
-            }}
-            .email-meta h4 {{
-                margin-top: 0;
-                color: #495057;
-            }}
-            .email-body {{
-                padding: 20px;
-            }}
-            .email-body h4 {{
-                margin-top: 0;
-                color: #495057;
-            }}
-            .email-content {{
-                border: 1px solid #dee2e6;
-                border-radius: 4px;
-                padding: 20px;
-                background: white;
-                min-height: 300px;
-            }}
-            .alert {{
-                padding: 15px;
-                margin-bottom: 20px;
-                border: 1px solid transparent;
-                border-radius: 4px;
-            }}
-            .alert-warning {{
-                color: #856404;
-                background-color: #fff3cd;
-                border-color: #ffeaa7;
-            }}
-            .alert-danger {{
-                color: #721c24;
-                background-color: #f8d7da;
-                border-color: #f5c6cb;
-            }}
-            .alert-success {{
-                color: #155724;
-                background-color: #d4edda;
-                border-color: #c3e6cb;
-            }}
-            @keyframes spin {{
-                0% {{ transform: rotate(0deg); }}
-                100% {{ transform: rotate(360deg); }}
-            }}
-            @media (max-width: 768px) {{
-                .pm-container {{
-                    padding: 0 10px;
-                }}
-                .pm-header {{
-                    flex-direction: column;
-                    gap: 10px;
-                    text-align: center;
-                }}
-                .pm-table {{
-                    font-size: 14px;
-                }}
-                .pm-table th, .pm-table td {{
-                    padding: 8px;
-                }}
-                .pm-btn-group {{
-                    flex-direction: row;
-                    flex-wrap: wrap;
-                }}
-            }}
-            </style>
-            
             <div class="pm-loading" id="pmLoading">
                 <div class="pm-loading-spinner">
-                    <div style="width: 40px; height: 40px; border: 4px solid #f3f3f3; border-top: 4px solid #007bff; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto;"></div>
-                    <div style="margin-top: 10px;">Processing...</div>
+                    <div class="pm-spin"></div>
+                    <div style="margin-top: 10px;">Working</div>
                 </div>
             </div>
             
@@ -5450,30 +7903,40 @@ try:
             <!-- Setup banner (server-rendered; empty when fully configured) -->
             {6}
 
-            <!-- Toolbar -->
-            <div style="max-width:1200px;margin:8px auto 12px;padding:8px 14px;
-                        display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <div style="flex:1;font-size:13px;color:#666;">
-                    Payment Manager <span style="color:#999;font-size:11px;">v{3}</span>
+            <!-- Top bar -->
+            <div class="pm-top">
+                <div class="pm-brand"><span class="pm-title">Payment Manager</span><span class="pm-ver">v{3}</span></div>
+                <nav class="pm-tabs" aria-label="Payment Manager views">
+                    <button type="button" data-tab="outstanding" onclick="viewPrograms()" title="What people still owe, by program">Outstanding</button>
+                    <button type="button" data-tab="history" onclick="viewHistoryPrograms()" title="Payments in a date range, including paid in full">Payment history</button>
+                    <button type="button" data-tab="receipts" onclick="viewReceipts()" title="Find, print or re-send a receipt">Receipts</button>
+                </nav>
+                <div class="pm-topr">
+                    <span id="pmTermChip" class="pm-chip" hidden></span>
+                    <button type="button" class="btn btn-ghost" onclick="openHelp()">Help</button>
+                    <button type="button" class="btn btn-ghost" onclick="openSettings()"><i class="fa fa-cog"></i> Settings</button>
                 </div>
-                <button class="btn btn-primary" onclick="viewPrograms()" style="font-size:12px;font-weight:700;" title="Home -- outstanding balances by program">
-                    <i class="fa fa-home"></i> Outstanding Balances
-                </button>
-                <button class="btn btn-secondary" onclick="viewHistoryPrograms()" style="font-size:12px;" title="Payment history by program -- includes paid-in-full for receipt lookup">
-                    <i class="fa fa-history"></i> Payment History
-                </button>
-                <button class="btn btn-secondary" onclick="viewReceipts()" style="font-size:12px;">
-                    <i class="fa fa-receipt"></i> Receipts
-                </button>
-                <button class="btn btn-secondary" onclick="openHelp()" title="What does this tool do?" style="font-size:12px;">
-                    ? Help
-                </button>
-                <button class="btn btn-secondary" onclick="openSettings()" title="Email senders, templates, defaults" style="font-size:12px;">
-                    &#9881; Settings
-                </button>
             </div>
 
-            {0}
+            <!-- Square Terminal payments that are paid but not recorded (filled in by the page script) -->
+            <div id="pmSqBanner"></div>
+
+            <div id="pmView">{0}</div>
+
+            <!-- In-page confirmation (instead of the browser's pop-ups) -->
+            <div id="pmAsk" class="pm-modal" style="z-index:10020;">
+                <div class="pm-dialog" role="dialog" aria-modal="true" style="max-width:440px;">
+                    <div class="pm-dhead"><h3>Please confirm</h3></div>
+                    <div class="pm-dbody">
+                        <div class="pm-ask-msg"></div>
+                        <div class="pm-field"><input type="text" hidden></div>
+                        <div class="pm-dfoot">
+                            <button type="button" class="btn btn-secondary" data-no>Cancel</button>
+                            <button type="button" class="btn btn-primary" data-ok>OK</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
             <!-- Customize-receipt modal -->
             <div id="pmCustomModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:10003;align-items:center;justify-content:center;padding:20px;">
@@ -5528,7 +7991,11 @@ try:
                         <h3 style="margin:0;color:#1f4e79;">&#9881; Payment Manager Settings</h3>
                         <button onclick="closeSettings()" style="background:none;border:0;font-size:24px;color:#999;cursor:pointer;">&times;</button>
                     </div>
-                    <div style="font-size:13px;color:#333;">
+                    <div class="pm-tabs" style="margin-bottom:16px;display:inline-flex;">
+                        <button type="button" data-set="email" class="on" onclick="pmSetTab('email')">Emails and receipts</button>
+                        <button type="button" data-set="square" onclick="pmSetTab('square')">Square Terminal</button>
+                    </div>
+                    <div id="pmSetEmail" style="font-size:13px;color:#333;">
                         <div style="font-weight:700;color:#1f4e79;margin-bottom:6px;">Default Email Sender</div>
                         <p style="color:#666;font-size:12px;margin:0 0 8px;">Used for every program unless an override below matches. Replaces the old hardcoded values.</p>
                         <div style="display:grid;grid-template-columns:1fr 2fr;gap:6px 12px;margin-bottom:14px;">
@@ -5602,10 +8069,93 @@ try:
                             <thead><tr><th>Program ID</th><th>Sender ID</th><th>From Email</th><th>Alias</th><th>Title</th><th></th></tr></thead>
                             <tbody id="pmSendersTbody"></tbody>
                         </table>
+
                     </div>
-                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid #eee;">
+                    <div id="pmSetSquare" class="pm-sqtab" hidden>
+                        <p class="pm-help" style="margin:0 0 4px;font-size:13px;">Take card payments at the desk on a Square Terminal. When it is set up, Record payment offers <b>Card on Square Terminal</b>, the amount goes to the Terminal, and the payment is recorded here (with the receipt emailed) once Square says it is paid. Everything on this tab saves as you go.</p>
+                        <div id="pmSqSettings"></div>
+                        <div class="pm-guide">
+                            <h5 class="pm-sqh" id="pmGuideHead">Step by step</h5>
+                            <details data-guide="token">
+                                <summary>Get the Square access token</summary>
+                                <ol>
+                                    <li>On a computer, go to <b>developer.squareup.com</b> and sign in with the church&rsquo;s Square account (an owner or admin login).</li>
+                                    <li>Open <b>Applications</b>. If there is no app yet, press <b>+</b> and name it something like <i>TouchPoint Payment Manager</i>. Payment Manager does not need anything else from the app.</li>
+                                    <li>Open the app and switch the toggle at the top from <b>Sandbox</b> to <b>Production</b>.</li>
+                                    <li>Choose <b>Credentials</b>. Next to <b>Production Access token</b>, press <b>Show</b> and copy the whole token.</li>
+                                    <li>Paste it in <b>1. Connect to Square</b> above and press <b>Save token</b>. Payment Manager checks it with Square before saving it.</li>
+                                </ol>
+                                <p>The token can take payments and see your Square account, so treat it like a password: do not email it or paste it anywhere else. It is stored in TouchPoint&rsquo;s settings as SquareAccessToken (TPxi Square Finance uses the same one) and is never shown again. If it is ever exposed, replace it on that same Credentials page and paste the new one here. A Sandbox token does not work here; Square&rsquo;s Sandbox cannot use a real Terminal.</p>
+                            </details>
+                            <details data-guide="locations">
+                                <summary>Choose which Square location each program uses</summary>
+                                <ol>
+                                    <li>In <b>2. Which Square location each program uses</b>, set the <b>Default location</b>. Programs left on <i>Use the default</i> send card payments there. Choose <i>No card payments</i> if programs should not take cards unless you list them.</li>
+                                    <li>For each program that uses a different location, pick it in the list. Use <i>No card payments</i> to turn cards off for a program.</li>
+                                    <li>Press <b>Save locations</b>.</li>
+                                </ol>
+                                <p>The payment lands in the Square location of the Terminal that takes it, so Record payment only offers Terminals at that program&rsquo;s location. A program comes from an involvement&rsquo;s main division, the same way the Outstanding view groups it. If you add a location in Square, press <b>Refresh the list from Square</b>.</p>
+                            </details>
+                            <details data-guide="items">
+                                <summary>Ring payments up as Square items (optional)</summary>
+                                <p style="margin-top:12px;">A card payment can be rung up as one of your Square items, such as <i>Fall Retreat</i>. Square&rsquo;s sales reports then show what it was for, and TPxi Square Finance can use the item&rsquo;s account (its SKU). Without an item, Square shows a custom amount and Square Finance uses the location&rsquo;s account.</p>
+                                <ol>
+                                    <li>In Square, create the items you want, with a <b>variable price</b> (the amount comes from Payment Manager). An item with a set price only works for that exact amount.</li>
+                                    <li>In <b>3. Square items</b>, choose what happens when an involvement has no item: <i>stop and say an item is needed</i>, <i>use a default item</i>, or <i>send it with no item</i>.</li>
+                                    <li>Give involvements their items: find the involvement, find the item, press <b>Save item</b>. An admin can also pick one right in Record payment when it asks.</li>
+                                </ol>
+                            </details>
+                            <details data-guide="terminal">
+                                <summary>Get the Square Terminal ready and pair it</summary>
+                                <ol>
+                                    <li>Turn the Terminal on and connect it to Wi&#8209;Fi.</li>
+                                    <li>Update it: on the sign-in screen tap <b>Change Settings</b>, then <b>General</b>, then <b>About Terminal</b>, and install any updates.</li>
+                                    <li>Get it to its <b>sign-in screen</b> (the one with a <b>Device Code</b> button). If it is already there, go on to step 4. If it is signed in, how you sign it out depends on how it was signed in. To tell: open its menu (tap <b>&#8801; More</b>, or swipe in from the top-left corner), then <b>Settings</b>, then <b>Account</b>.
+                                        <ul>
+                                            <li><b>The login is grayed out and there is no Sign out</b> (signed in with a device code from the Square Dashboard; usual for a shared Terminal): on a computer, open the <b>Square Dashboard</b>, then <b>Settings</b>, <b>Device management</b>, <b>Device codes</b>. Select the code this Terminal uses, press <b>Reset</b>, and press <b>Reset</b> again to confirm. The Terminal signs out and returns to its sign-in screen. Resetting gives that Dashboard code a new value; use the new one if you ever sign it back in as a regular register.</li>
+                                            <li><b>There is a Sign out</b> (signed in with a person&rsquo;s Square login): tap <b>Sign out</b>.</li>
+                                            <li><b>It shows &ldquo;Powered by Square&rdquo;</b> (connected to Square Point of Sale on a phone or iPad): in that app, tap <b>&#8801; More</b>, <b>Settings</b>, <b>Hardware</b>, <b>Square Terminal</b>, <b>Disconnect from this device</b>.</li>
+                                        </ul>
+                                    </li>
+                                    <li>Here, in <b>4. Terminals</b>, pick the Terminal&rsquo;s location, give it a name people will recognize (like <i>Front desk</i>), and press <b>Get a pairing code</b>.</li>
+                                    <li>On the Terminal&rsquo;s sign-in screen, tap <b>Device Code</b> and enter the code within 5 minutes. Use the code from Payment Manager, not one from the Square Dashboard; Dashboard codes do not work for this. (A Terminal can only be signed in one way at a time, which is why step 3 comes first.)</li>
+                                    <li>The Terminal shows its Ready screen. Keep this window open; within a few seconds it says the Terminal is paired.</li>
+                                </ol>
+                                <p>Each computer can remember its own Terminal: in <b>4. Terminals</b>, set <b>This computer uses</b>. Record payment then starts on that Terminal. It is kept in this browser only, so set it once at each desk.</p>
+                                <p>While it is paired with Payment Manager, the Terminal takes payments sent from here, not as a regular Square register. <b>To use it as a regular register again:</b> remove it under <b>4. Terminals</b>, sign it out on the Terminal (its menu, then <b>Settings</b>; <b>Sign out</b> may be under <b>Account</b>), then sign in with the Dashboard device code (the new one, if you reset it) or a Square login. <b>To pair it with Payment Manager again later:</b> sign it out the same way and get a new pairing code here. The guide is written for the Square Terminal (the handheld reader with a built-in receipt printer).</p>
+                            </details>
+                            <details data-guide="payment">
+                                <summary>Take a card payment</summary>
+                                <ol>
+                                    <li>Find the person under Outstanding and press <b>Record Payment</b>.</li>
+                                    <li>Choose <b>Card on Square Terminal</b>. The Terminals at that program&rsquo;s location are listed, starting with this computer&rsquo;s. The window also shows which Square item it will be rung up as.</li>
+                                    <li>Check the amount, add a note if you like, and press <b>Send to the Terminal</b>.</li>
+                                    <li>The person taps, inserts or swipes their card on the Terminal. The window follows along.</li>
+                                    <li>When it says <b>Paid and recorded</b>, it is on their balance and the receipt email is on its way. Press <b>Done</b>.</li>
+                                </ol>
+                            </details>
+                            <details data-guide="trouble">
+                                <summary>If something goes wrong</summary>
+                                <ul>
+                                    <li><b>Changed your mind before they paid:</b> press <b>Cancel on the Terminal</b>. If the card was already tapped, the payment is still recorded.</li>
+                                    <li><b>Nobody paid:</b> after 5 minutes the Terminal stops waiting and nothing is recorded.</li>
+                                    <li><b>The page was closed while they paid:</b> the payment shows at the top of Payment Manager as <b>paid but not recorded</b>. Press <b>Record now</b>. A Square payment can never be recorded twice.</li>
+                                    <li><b>The pairing code expired:</b> press <b>Get a pairing code</b> again.</li>
+                                    <li><b>The program has no Terminal:</b> pair one at that program&rsquo;s location, or change the program&rsquo;s location above.</li>
+                                    <li><b>A refund:</b> refund it in the Square Dashboard, then use <b>Adjust</b> in Payment Manager to put the amount back on their balance. Square refunds do not change TouchPoint.</li>
+                                    <li><b>Square refused the access token:</b> it was replaced or revoked. Get the current one (first step above) and save it again.</li>
+                                    <li><b>&ldquo;Square rang up the item as a different amount&rdquo;:</b> the item has a set price or a tax. Give it a variable price in Square, or pick a different item.</li>
+                                    <li><b>&ldquo;This involvement needs a Square item&rdquo;:</b> pick one (admins can do it right in Record payment), or change the rule in <b>3. Square items</b>.</li>
+                                </ul>
+                            </details>
+                        </div>
+                    </div>
+                    <div id="pmSetFootEmail" style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid #eee;">
                         <button onclick="closeSettings()" class="btn btn-secondary">Cancel</button>
                         <button onclick="pmSaveSettings()" class="btn btn-primary">Save Settings</button>
+                    </div>
+                    <div id="pmSetFootSq" style="display:none;justify-content:flex-end;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid #eee;">
+                        <button onclick="closeSettings()" class="btn btn-primary">Close</button>
                     </div>
                 </div>
             </div>
@@ -5617,15 +8167,18 @@ try:
                         <h3 style="margin:0;color:#1f4e79;">Payment Manager Help</h3>
                         <button onclick="closeHelp()" style="background:none;border:0;font-size:24px;color:#999;cursor:pointer;">&times;</button>
                     </div>
-                    <div style="font-size:13px;color:#1e293b;line-height:1.55;">
-                        <h4 style="color:#1f4e79;margin:14px 0 6px;">Programs &rarr; Divisions &rarr; Payers</h4>
-                        <p>Drill from the top-level <strong>Outstanding Balances</strong> view into a program's divisions, then into individual payers with unpaid balances. From a payer row you can <em>Send Payment Link</em>, <em>Record Payment</em>, view <em>Emails</em>, or open the full <em>Transaction</em> history.</p>
-                        <h4 style="color:#1f4e79;margin:14px 0 6px;">&#128201; Receipts (new)</h4>
-                        <p>Find past check or cash payments by date range. For each, <strong>Print</strong> opens a popup-window receipt (good for the church files) and <strong>Email</strong> re-sends the original-template receipt to the payer with a "Duplicate Receipt" banner so it's clearly not a new charge.</p>
-                        <h4 style="color:#1f4e79;margin:14px 0 6px;">&#9881; Settings (new)</h4>
-                        <p>All the old hardcoded constants (default sender, template names, subject prefix) now live here. Per-program sender overrides replace the legacy <code>PM_EmailSenders</code> dict (which is auto-imported on first save).</p>
-                        <h4 style="color:#1f4e79;margin:14px 0 6px;">Auto-update</h4>
-                        <p>When a newer version is published a banner appears at the top of the page. One click pulls the latest code; your settings are stored separately and survive the update.</p>
+                    <div style="font-size:13.5px;color:#1f2937;line-height:1.55;">
+                        <h4 style="margin:12px 0 4px;">Outstanding</h4>
+                        <p>Who still owes, by program. Click a program to see its involvements, then click an involvement to see each person. From a person you can email or text them a pay link, record a payment, adjust the balance, or see their history. Click the amount to see every charge and payment behind it.</p>
+                        <h4 style="margin:12px 0 4px;">Record a payment</h4>
+                        <p><b>Check</b> and <b>Cash</b> are recorded right away and the person is emailed a receipt. <b>Card on Square Terminal</b> (when it is set up) sends the amount to the Terminal you pick. The window shows when the card is tapped; once Square says it is paid, the payment is recorded and the receipt is emailed. If you cancel, or nobody pays within 5 minutes, nothing is recorded.</p>
+                        <p>If the page is closed while someone is paying, the payment shows at the top of Payment Manager as <b>paid but not recorded</b>, with a Record now button. A Square payment can never be recorded twice.</p>
+                        <h4 style="margin:12px 0 4px;">Payment history and Receipts</h4>
+                        <p>Payment history works like Outstanding for a date range, including people who are paid in full. Receipts finds past payments so you can print one or email a duplicate.</p>
+                        <h4 style="margin:12px 0 4px;">Settings</h4>
+                        <p><b>Emails and receipts</b>: who receipts come from and the email templates. <b>Square Terminal</b>: connecting to Square, which Square location each program&rsquo;s card payments go to, and pairing Terminals, with step-by-step instructions on that tab. Only FinanceAdmin or Admin can change them.</p>
+                        <h4 style="margin:12px 0 4px;">Who can use it</h4>
+                        <p>People with the Finance, FinanceAdmin, ManageTransactions or Admin role.</p>
                     </div>
                     <div style="display:flex;justify-content:flex-end;margin-top:18px;padding-top:12px;border-top:1px solid #eee;">
                         <button onclick="closeHelp()" class="btn btn-primary">Got it</button>
@@ -5634,44 +8187,61 @@ try:
             </div>
             
             <!-- Payment Modal -->
-            <div id="paymentModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 10000; align-items: center; justify-content: center;">
-                <div style="background: white; padding: 20px; border-radius: 8px; max-width: 500px; width: 90%;">
-                    <h4>Record Payment</h4>
-                    <div id="paymentForm">
+            <div id="paymentModal" class="pm-modal">
+                <div class="pm-dialog" role="dialog" aria-modal="true" aria-labelledby="pmPayTitle">
+                    <div class="pm-dhead">
+                        <h3 id="pmPayTitle">Record a payment</h3>
+                        <button type="button" class="pm-x" onclick="closePaymentModal()" aria-label="Close">&times;</button>
+                    </div>
+                    <div id="paymentForm" class="pm-dbody">
                         <input type="hidden" id="modal-pid">
                         <input type="hidden" id="modal-org">
                         <input type="hidden" id="modal-name">
                         <input type="hidden" id="modal-emails">
-                        
-                        <div style="margin-bottom: 15px;">
-                            <label>Payer:</label>
-                            <div id="modal-payer-info" style="font-weight: bold;"></div>
+                        <div id="pmPayForm">
+                            <div class="pm-payer">
+                                <div id="modal-payer-info" class="pm-payer-name"></div>
+                                <div class="pm-payer-due">Owes <span id="modal-amount-due"></span></div>
+                            </div>
+                            <div class="pm-field">
+                                <span class="pm-lbl">How are they paying?</span>
+                                <div class="pm-seg" id="pmPaySeg">
+                                    <label><input type="radio" name="PaymentType" value="CHK|" checked><span>Check</span></label>
+                                    <label><input type="radio" name="PaymentType" value="CSH|"><span>Cash</span></label>
+                                    <label id="pmPayCardOpt" hidden><input type="radio" name="PaymentType" value="SQR|"><span>Card on Square Terminal</span></label>
+                                </div>
+                            </div>
+                            <div class="pm-field" id="pmTermRow" hidden>
+                                <label class="pm-lbl" for="pmTermDevice">Terminal</label>
+                                <select id="pmTermDevice"></select>
+                                <div class="pm-help" id="pmTermWhere"></div>
+                                <div class="pm-help" id="pmItemLine"></div>
+                                <div id="pmItemPick" hidden></div>
+                            </div>
+                            <div class="pm-field">
+                                <label class="pm-lbl" for="PaidAmount">Amount</label>
+                                <div class="pm-money"><span>$</span><input type="number" id="PaidAmount" step="0.01" min="0" inputmode="decimal" required></div>
+                            </div>
+                            <div class="pm-field">
+                                <label class="pm-lbl" for="PaymentDescription" id="pmDescLbl">Check number or note</label>
+                                <input type="text" id="PaymentDescription" maxlength="200" required>
+                                <div class="pm-help" id="pmCardHelp" hidden>The amount goes to the Terminal. It is recorded here, with the receipt emailed, only after Square says it is paid.</div>
+                            </div>
+                            <div class="pm-dfoot">
+                                <button type="button" onclick="closePaymentModal()" class="btn btn-secondary">Cancel</button>
+                                <button type="button" id="pmPaySubmit" onclick="submitPayment()" class="btn btn-primary">Record payment</button>
+                            </div>
                         </div>
-                        
-                        <div style="margin-bottom: 15px;">
-                            <label>Amount Due:</label>
-                            <div id="modal-amount-due" style="color: green; font-weight: bold;"></div>
-                        </div>
-                        
-                        <div style="margin-bottom: 15px;">
-                            <label>Payment Type:</label><br>
-                            <label><input type="radio" name="PaymentType" value="CHK|" checked> Check</label>
-                            <label style="margin-left: 15px;"><input type="radio" name="PaymentType" value="CSH|"> Cash</label>
-                        </div>
-                        
-                        <div style="margin-bottom: 15px;">
-                            <label>Description:</label>
-                            <input type="text" id="PaymentDescription" style="width: 100%; padding: 8px; border: 1px solid #ccc;" required>
-                        </div>
-                        
-                        <div style="margin-bottom: 15px;">
-                            <label>Payment Amount:</label>
-                            <input type="number" id="PaidAmount" step="0.01" min="0" style="width: 100%; padding: 8px; border: 1px solid #ccc;" required>
-                        </div>
-                        
-                        <div style="text-align: right;">
-                            <button type="button" onclick="closePaymentModal()" class="btn btn-secondary">Cancel</button>
-                            <button type="button" onclick="submitPayment()" class="btn btn-primary" style="margin-left: 10px;">Record Payment</button>
+                        <div id="pmTermWait" class="pm-term" hidden>
+                            <div class="pm-term-amt" id="pmTermAmt"></div>
+                            <div class="pm-term-who" id="pmTermWho"></div>
+                            <div class="pm-term-state" id="pmTermState"></div>
+                            <div class="pm-term-hint" id="pmTermHint"></div>
+                            <div class="pm-dfoot" style="justify-content:center;">
+                                <button type="button" id="pmTermCancel" class="btn btn-secondary" onclick="pmTermCancel()">Cancel on the Terminal</button>
+                                <button type="button" id="pmTermAgain" class="btn btn-secondary" onclick="pmTermAgain()" hidden>Back</button>
+                                <button type="button" id="pmTermDone" class="btn btn-primary" onclick="pmTermDone()" hidden>Done</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -5729,38 +8299,6 @@ try:
             <script>
             // Setup page functionality after DOM is loaded
             document.addEventListener('DOMContentLoaded', function() {{
-                // Setup search functionality
-                var searchInput = document.getElementById('searchInput');
-                if (searchInput) {{
-                    searchInput.addEventListener('input', function() {{
-                        var filter = this.value.toLowerCase();
-                        var table = document.getElementById('payersTable');
-                        if (!table) return;
-                        
-                        var rows = table.querySelectorAll('tbody tr');
-                        for (var i = 0; i < rows.length; i++) {{
-                            var text = rows[i].textContent.toLowerCase();
-                            rows[i].style.display = text.indexOf(filter) > -1 ? '' : 'none';
-                        }}
-                    }});
-                }}
-                
-                // Setup transaction search
-                var transactionSearch = document.getElementById('transactionSearch');
-                if (transactionSearch) {{
-                    transactionSearch.addEventListener('input', function() {{
-                        var filter = this.value.toLowerCase();
-                        var table = document.getElementById('transactionsTable');
-                        if (!table) return;
-                        
-                        var rows = table.querySelectorAll('tbody tr');
-                        for (var i = 0; i < rows.length; i++) {{
-                            var text = rows[i].textContent.toLowerCase();
-                            rows[i].style.display = text.indexOf(filter) > -1 ? '' : 'none';
-                        }}
-                    }});
-                }}
-                
                 // Setup modal functionality
                 var paymentModal = document.getElementById('paymentModal');
                 if (paymentModal) {{
@@ -5785,10 +8323,25 @@ try:
                 hideLoading();
             }});
             </script>
-            """.format(content, self.program_id, PAYMENT_LINK_DESCRIPTION, APP_VERSION, DC_SCRIPT_ID, DC_API_BASE, self._build_setup_banner_html())
+            """.format(content, self.program_id, PAYMENT_LINK_DESCRIPTION, APP_VERSION, DC_SCRIPT_ID, DC_API_BASE, self._build_setup_banner_html()) + PM_JS + '</div>'
             
         def render(self):
             """Main render method - determines which view to show and handles POST requests"""
+            # Roles first, before anything is read or changed (see PM_USE_ROLES)
+            req_action = str(getattr(model.Data, 'action', '') or '')
+            if not pm_has_role(PM_USE_ROLES):
+                msg = 'You need the Finance, FinanceAdmin or ManageTransactions role to use Payment Manager.'
+                if req_action and req_action not in ('programs', 'divisions', 'payers', 'history_programs',
+                                                     'history_divisions', 'history_payers', 'emails',
+                                                     'email_preview', 'transactions', 'receipts'):
+                    return json.dumps({'success': False, 'message': msg})
+                return pm_denied_page(msg)
+            if req_action in PM_REFUND_ACTIONS and not pm_has_role(PM_REFUND_ROLES):
+                return json.dumps({'success': False,
+                                   'message': 'Only Finance, FinanceAdmin or Admin can refund card payments.'})
+            if req_action in PM_ADMIN_ACTIONS and not pm_has_role(PM_ADMIN_ROLES):
+                return json.dumps({'success': False,
+                                   'message': 'Only FinanceAdmin or Admin can change settings, templates or install updates.'})
             try:
                 # Handle POST requests (AJAX actions)
                 if hasattr(model.Data, 'action'):
@@ -5802,6 +8355,11 @@ try:
                         'load_settings', 'save_settings',
                         'save_template', 'reset_template',
                         'apply_update',
+                        'sq_config', 'sq_check', 'sq_save_token', 'sq_locations', 'sq_save_mapping', 'sq_terminals_for',
+                        'sq_items', 'sq_orgs', 'sq_item_map', 'sq_item_rule',
+                        'sq_pair_start', 'sq_pair_check', 'sq_pair_cancel', 'sq_remove_device',
+                        'sq_checkout_start', 'sq_checkout_status', 'sq_checkout_cancel', 'sq_unrecorded',
+                        'sq_refund_info', 'sq_refund', 'sq_refund_record',
                     ]
                     if action in POST_ACTIONS:
                         if action == 'send_payment_link':     return self.process_payment_link()
@@ -5818,6 +8376,27 @@ try:
                         if action == 'save_template':         return self.process_save_template()
                         if action == 'reset_template':        return self.process_reset_template()
                         if action == 'apply_update':          return self.process_apply_update()
+                        if action == 'sq_config':             return self.process_sq_config()
+                        if action == 'sq_save_token':         return self.process_sq_save_token()
+                        if action == 'sq_locations':          return self.process_sq_locations()
+                        if action == 'sq_save_mapping':       return self.process_sq_save_mapping()
+                        if action == 'sq_terminals_for':      return self.process_sq_terminals_for()
+                        if action == 'sq_check':              return self.process_sq_check()
+                        if action == 'sq_items':              return self.process_sq_items()
+                        if action == 'sq_orgs':               return self.process_sq_orgs()
+                        if action == 'sq_item_map':           return self.process_sq_item_map()
+                        if action == 'sq_item_rule':          return self.process_sq_item_rule()
+                        if action == 'sq_pair_start':         return self.process_sq_pair_start()
+                        if action == 'sq_pair_check':         return self.process_sq_pair_check()
+                        if action == 'sq_pair_cancel':        return self.process_sq_pair_cancel()
+                        if action == 'sq_remove_device':      return self.process_sq_remove_device()
+                        if action == 'sq_checkout_start':     return self.process_sq_checkout_start()
+                        if action == 'sq_checkout_status':    return self.process_sq_checkout_status()
+                        if action == 'sq_checkout_cancel':    return self.process_sq_checkout_cancel()
+                        if action == 'sq_unrecorded':         return self.process_sq_unrecorded()
+                        if action == 'sq_refund_info':        return self.process_sq_refund_info()
+                        if action == 'sq_refund':             return self.process_sq_refund()
+                        if action == 'sq_refund_record':      return self.process_sq_refund_record()
                 
                 # Handle GET requests (page views)
                 content = ""
