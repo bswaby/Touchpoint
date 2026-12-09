@@ -115,11 +115,22 @@
 #                      blank (a nickname neither has), and the name rows always show. A
 #                      first name that is really a nickname: Put the other first name in
 #                      Goes By. The update check says which script and version it is.
+#   1.2.0  2026-12-10  Every name opens that person's profile in a new tab. The list
+#                      totals and group counts go down as pairs are merged or marked
+#                      Not the same. Related families: each family's related families
+#                      show (each a link), two families linked to each other get a
+#                      warning (often one child in two homes), and when a merge leaves
+#                      a family empty, its related-family links are added again on the
+#                      kept family with the same relationship. Not the same is also on the
+#                      side by side. Medications: TouchPoint's merge can't move the newer
+#                      medication list and its delete fails while any are left, so the
+#                      merge stopped halfway (merged, duplicate still there). The page now
+#                      gives the kept record every medication first and clears the other.
 #####################################################################
 import re
 import datetime
 
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 # Updates come from the same TPxi script service as the other TPxi tools: the page asks
 # DC_API_BASE which version is newest, and an Admin's Update pulls the new code from
 # DC_API_WORKER and saves it over this script.
@@ -853,11 +864,61 @@ def family_of(fid, skip):
 
 
 def related_of(fid):
-    return [{'rel': s(r.Rel), 'name': s(r.Head)} for r in q.QuerySql("""
-        SELECT ISNULL(r.FamilyRelationshipDesc, '') Rel, ISNULL(h.Name, '') Head FROM dbo.RelatedFamilies r WITH (NOLOCK)
+    """The families linked to this one (TouchPoint's Related Families): the other family's id, its
+    head (or, with no head, its oldest member) to open or link to, and the relationship text."""
+    if not fid:
+        return []
+    return [{'rel': s(r.Rel), 'name': s(r.Head), 'fid': to_int(r.Fid), 'pid': to_int(r.Pid)} for r in q.QuerySql("""
+        SELECT ISNULL(r.FamilyRelationshipDesc, '') Rel, f.FamilyId Fid,
+               COALESCE(h.Name, (SELECT TOP 1 m.Name FROM dbo.People m WITH (NOLOCK) WHERE m.FamilyId = f.FamilyId ORDER BY m.PositionInFamilyId, m.Age DESC), '') Head,
+               COALESCE(h.PeopleId, (SELECT TOP 1 m.PeopleId FROM dbo.People m WITH (NOLOCK) WHERE m.FamilyId = f.FamilyId ORDER BY m.PositionInFamilyId, m.Age DESC), 0) Pid
+        FROM dbo.RelatedFamilies r WITH (NOLOCK)
         JOIN dbo.Families f WITH (NOLOCK) ON f.FamilyId = CASE WHEN r.FamilyId = %(f)d THEN r.RelatedFamilyId ELSE r.FamilyId END
         LEFT JOIN dbo.People h WITH (NOLOCK) ON h.PeopleId = f.HeadOfHouseholdId
-        WHERE r.FamilyId = %(f)d OR r.RelatedFamilyId = %(f)d""" % {'f': fid})]
+        WHERE r.FamilyId = %(f)d OR r.RelatedFamilyId = %(f)d""" % {'f': to_int(fid)})]
+
+
+def meds_of(pids):
+    """Each person's medications (TouchPoint's newer list, dbo.PersonMedication): {pid: [[id, name]]}."""
+    out = dict((p, []) for p in pids)
+    if not pids:
+        return out
+    for r in q.QuerySql("""
+            SELECT pm.PeopleId Pid, m.Id Mid, ISNULL(m.Description, '') Name
+            FROM dbo.PersonMedication pm WITH (NOLOCK) JOIN lookup.Medication m WITH (NOLOCK) ON m.Id = pm.MedicationId
+            WHERE pm.PeopleId IN (%s) ORDER BY m.Id""" % ','.join(str(to_int(p)) for p in pids)):
+        out.setdefault(to_int(r.Pid), []).append([to_int(r.Mid), s(r.Name)])
+    return out
+
+
+def act_meds():
+    pids = [to_int(x) for x in (_param('pids') or '').split(',') if to_int(x)]
+    return {'success': True, 'meds': dict((str(k), v) for k, v in meds_of(pids).items())}
+
+
+def act_relinks():
+    """After a merge: the related-family links of each family the merge left empty, to add again on
+    the kept person's family (TouchPoint leaves them on the empty family). Skips the kept family
+    itself and families already linked to it."""
+    keep = to_int(_param('keep'))
+    r = q.QuerySqlTop1("SELECT FamilyId FROM dbo.People WITH (NOLOCK) WHERE PeopleId = %d" % keep)
+    if not r:
+        return {'success': False, 'message': 'The person kept is not in TouchPoint.'}
+    kfid = to_int(r.FamilyId)
+    have = set(x['fid'] for x in related_of(kfid))
+    out, seen = [], set()
+    for old in [to_int(x) for x in (_param('olds') or '').split(',') if to_int(x)]:
+        if old == kfid:
+            continue
+        left = q.QuerySqlTop1("SELECT COUNT(*) N FROM dbo.People WITH (NOLOCK) WHERE FamilyId = %d" % old)
+        if left and to_int(left.N):
+            continue    # still has people: its links still mean something there
+        for x in related_of(old):
+            if x['fid'] == kfid or x['fid'] in have or x['fid'] in seen or not x['pid']:
+                continue
+            seen.add(x['fid'])
+            out.append(x)
+    return {'success': True, 'keepFid': kfid, 'links': out}
 
 
 def _lev(a, b):
@@ -1090,9 +1151,17 @@ def act_pair():
         'carry': carry_plan(keep, lose), 'more': other_losses(lose),
         'absent': l['counts']['absent'], 'cards': l['counts']['cards'],
     }
+    keep_rel = related_of(k['fid'])
+    # TouchPoint's merge can't move the newer medication list (its rows are keyed by the person) and
+    # its delete step doesn't remove them, so a duplicate with any medications fails to delete. The
+    # page moves them first (Ben, 2026-12-10: Hayes Morren #61349).
+    mx = meds_of([keep, lose])
+    linked = [] if same_family else [x for x in keep_rel if x['fid'] == l['fid']]
     return {'success': True, 'keep': k, 'lose': l, 'keepFamily': kf, 'loseFamily': lf, 'sameFamily': same_family, 'nick': nick_pair(keep, lose), 'spell': spell_counts(keep, lose), 'emailFails': email_fails(keep, lose),
             'familyMatches': [] if same_family else match_families(kf, lf),
-            'keepRelated': related_of(k['fid']), 'loseRelated': [] if same_family else related_of(l['fid']),
+            'keepRelated': keep_rel, 'loseRelated': [] if same_family else related_of(l['fid']),
+            'familiesLinked': (linked[0]['rel'] or 'related') if linked else '',
+            'meds': {'keep': mx.get(keep, []), 'lose': mx.get(lose, [])},
             'loss': loss, 'values': value_plan(keep, lose), 'medical': medical_plan(keep, lose)}
 
 
@@ -1673,7 +1742,7 @@ def handle_post():
     try:
         fn = {'find': act_find, 'lookup': act_lookup, 'pair': act_pair, 'before': act_before, 'after': act_after,
               'verify': act_verify, 'notsame': act_notsame, 'detail': act_detail, 'values': act_values,
-              'log': act_log, 'merges': act_merges}.get(_param('action'))
+              'log': act_log, 'merges': act_merges, 'relinks': act_relinks, 'meds': act_meds}.get(_param('action'))
         res = fn() if fn else {'success': False, 'message': 'Unknown action.'}
         print safe_json(res)
     except Exception as e:
@@ -1719,6 +1788,7 @@ CSS = """<style>
 #mg .holds{display:grid;grid-template-columns:170px minmax(0,1fr) minmax(0,1fr);gap:6px 14px}
 #mg .holds .h{font-weight:600}
 #mg .colhead{font-weight:700;border-bottom:3px solid #D6D9D3;padding-bottom:6px}
+#mg a.plink{color:inherit;text-decoration:none}#mg a.plink:hover{text-decoration:underline}#mg a.plink .ext{font-size:.8em;color:#1F5A8A;font-weight:400}
 #mg .colhead.keep{border-color:#1F5A8A}
 #mg .fam{display:flex;flex-direction:column;gap:4px}
 #mg .fam div{padding:4px 8px;border-radius:8px}
@@ -1791,7 +1861,7 @@ HTML = """
 
  <div id="mgreview" class="stack" hidden>
   <div class="row"><button type="button" class="btn ghost" id="mgback1">&lsaquo; Likely duplicates</button></div>
-  <div class="row"><h1 style="flex:1;min-width:240px" id="mgrtitle"></h1><button type="button" class="btn ghost" id="mgswap">Swap which one stays</button></div>
+  <div class="row"><h1 style="flex:1;min-width:240px" id="mgrtitle"></h1><button type="button" class="btn ghost" id="mgswap">Swap which one stays</button><button type="button" class="btn ghost" id="mgnotsame">Not the same</button></div>
   <div id="mgrbody" class="stack"></div>
  </div>
 
@@ -1814,7 +1884,7 @@ HTML = """
 JS = r"""<script>
 (function(){
   var base = location.pathname.replace('/PyScript/', '/PyScriptForm/');
-  var PAIRS = [], TIER = '', CUR = null, FIELDS = [], PLAN = null, PICK = null;
+  var PAIRS = [], TIER = '', CUR = null, FIELDS = [], PLAN = null, PICK = null, CAPPED = false;
   function $(id){ return document.getElementById(id); }
   function el(tag, attrs, kids){ var e = document.createElement(tag); attrs = attrs || {};
     for (var k in attrs){ if (k == 'text') e.textContent = attrs[k]; else if (k == 'html') e.innerHTML = attrs[k]; else if (k.slice(0,2) == 'on') e[k] = attrs[k]; else e.setAttribute(k, attrs[k]); }
@@ -1855,21 +1925,36 @@ JS = r"""<script>
     $('mgpairs').innerHTML = busy('Looking for likely duplicates across everyone in TouchPoint (a few seconds)...'); $('mgcount').textContent = 'Searching...';
     post({action: 'find', days: $('mgdays').value}, function(r){
       if (!r.success) { $('mgpairs').innerHTML = '<span class="bad"></span>'; $('mgpairs').firstChild.textContent = r.message; return; }
-      PAIRS = r.pairs; var c = r.counts; drawSources(r);
-      $('mgcount').textContent = plural(PAIRS.filter(function(p){ return !p.twins && !p.over && !p.parent; }).length, 'pair', 'pairs') + (c.twins ? ', ' + c.twins + ' possibly twins' : '') + (c.over ? ', ' + c.over + ' with a record overwritten' : '') + (c.parent ? ', ' + c.parent + ' possibly parent and child' : '') + (r.capped ? ' (the first 400)' : '');
-      Array.prototype.forEach.call(document.querySelectorAll('#mgtiers .chip[data-tier]'), function(b){
-        var t = b.getAttribute('data-tier'), n = t ? c[t] || 0 : PAIRS.length;
-        if (!t) n = PAIRS.filter(function(p){ return !p.twins && !p.over && !p.parent; }).length;
-        else if (t == 'strong' || t == 'name' || t == 'check') n = PAIRS.filter(function(p){ return !p.twins && !p.over && !p.parent && p.tier == t; }).length;
-        b.textContent = ({'': 'All', strong: 'Strong', name: 'Name changed', check: 'No birthday', twins: 'Possibly twins', over: 'Record overwritten', parent: 'Possibly parent and child'})[t] + ' (' + n + ')'; });
+      PAIRS = r.pairs; CAPPED = !!r.capped; drawSources(r);
       draw();
     });
   }
-  function who(p, note){ return el('div', {'class': 'who'}, [el('b', {text: p.name + (p.age != null ? ', ' + p.age : '')}),
+  // The totals follow the list: a merge or "Not the same" takes the pair off, and the counts go down with it.
+  function recount(){
+    var main = PAIRS.filter(function(p){ return !p.twins && !p.over && !p.parent; });
+    var over = PAIRS.filter(function(p){ return p.over; }).length, twins = PAIRS.filter(function(p){ return p.twins && !p.over; }).length,
+        parent = PAIRS.filter(function(p){ return p.parent && !p.over && !p.twins; }).length;
+    $('mgcount').textContent = plural(main.length, 'pair', 'pairs') + (twins ? ', ' + twins + ' possibly twins' : '') + (over ? ', ' + over + ' with a record overwritten' : '') +
+      (parent ? ', ' + parent + ' possibly parent and child' : '') + (CAPPED ? ' (the first 400)' : '');
+    Array.prototype.forEach.call(document.querySelectorAll('#mgtiers .chip[data-tier]'), function(b){
+      var t = b.getAttribute('data-tier'), n;
+      if (!t) n = main.length;
+      else if (t == 'strong' || t == 'name' || t == 'check') n = main.filter(function(p){ return p.tier == t; }).length;
+      else n = t == 'over' ? over : (t == 'twins' ? twins : parent);
+      b.textContent = ({'': 'All', strong: 'Strong', name: 'Name changed', check: 'No birthday', twins: 'Possibly twins', over: 'Record overwritten', parent: 'Possibly parent and child'})[t] + ' (' + n + ')'; });
+  }
+  // A person's name opens their TouchPoint profile in a new tab (the list stays where it is).
+  function personLink(pid, text, bold){
+    var a = el('a', {href: '/Person2/' + pid, target: '_blank', rel: 'noopener', 'class': 'plink', title: 'Open #' + pid + ' in TouchPoint (new tab)'});
+    a.appendChild(bold ? el('b', {text: text}) : document.createTextNode(text)); a.appendChild(el('span', {'class': 'ext', text: ' \u2197'}));
+    return a;
+  }
+  function who(p, note){ return el('div', {'class': 'who'}, [personLink(p.pid, p.name + (p.age != null ? ', ' + p.age : ''), true),
     el('span', {text: '#' + p.pid + ' \u00b7 added ' + p.created + (note ? ' \u00b7 ' + note : '')})]); }
   function hist(p){ var h = []; if (p.family) h.push('family of ' + (p.family + 1)); if (p.gifts) h.push(plural(p.gifts, 'gift', 'gifts')); if (p.att) h.push(p.att + ' attended');
     if (p.login) h.push('login'); if (p.how) h.push(p.how); return h.join(' \u00b7 ') || 'little history'; }
   function draw(){
+    recount();
     var box = $('mgpairs'); box.innerHTML = '';
     var list = PAIRS.filter(function(p){ return TIER == 'over' ? p.over : (TIER == 'twins' ? p.twins && !p.over : (TIER == 'parent' ? p.parent && !p.over && !p.twins : (!p.twins && !p.over && !p.parent && (!TIER || p.tier == TIER)))); });
     if (TIER == 'parent') box.appendChild(el('div', {'class': 'muted', style: 'padding:4px 4px 10px', text: 'One record has no birthday and was added as an adult while the other was a child, and they share no involvement: usually a parent and child with the same name and the same email or phone. Mark them Not the same.'}));
@@ -1940,6 +2025,7 @@ JS = r"""<script>
   // ---- side by side
   function review(keep, lose){
     CUR = {keep: keep, lose: lose}; FIELDS = []; show('mgreview');
+    var nsr = $('mgnotsame'); if (nsr) { delete nsr.dataset.sure; nsr.disabled = false; nsr.textContent = 'Not the same'; }
     $('mgrtitle').textContent = 'Comparing two records'; $('mgrbody').innerHTML = busy('Loading both records, their families and history...');
     post({action: 'pair', keep: keep, lose: lose}, function(r){
       if (!r.success) { $('mgrbody').innerHTML = ''; $('mgrbody').appendChild(el('span', {'class': 'bad', text: r.message})); return; }
@@ -1947,6 +2033,14 @@ JS = r"""<script>
     });
   }
   $('mgswap').onclick = function(){ if (CUR) review(CUR.lose, CUR.keep); };
+  // Decided while looking: they are two people. Same as the list's button (a second tap confirms).
+  $('mgnotsame').onclick = function(){ var b = $('mgnotsame'); if (!CUR) return;
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again: not the same'; return; }
+    var a = CUR.keep, c = CUR.lose; b.disabled = true; b.textContent = 'Saving...';
+    post({action: 'notsame', a: a, b: c}, function(r){ b.disabled = false; delete b.dataset.sure; b.textContent = 'Not the same';
+      if (!r.success) { b.textContent = r.message; return; }
+      PAIRS = PAIRS.filter(function(x){ return !(x.keep.pid == a && x.lose.pid == c) && !(x.keep.pid == c && x.lose.pid == a); });
+      show('mglist'); draw(); }); };
   $('mgback1').onclick = function(){ show('mglist'); };
   function line(label, a, b){ return [el('span', {'class': 'h', text: label}), el('span', {'class': 'ck', text: a == null || a === '' ? 'none' : String(a)}), el('span', {'class': 'cl', text: b == null || b === '' ? 'none' : String(b)})]; }
   function drawReview(r){
@@ -1990,8 +2084,8 @@ JS = r"""<script>
       'Also on the list: ' + CUR.also.map(function(p){ return p.keep.name + ' #' + p.keep.pid + ' and ' + p.lose.name + ' #' + p.lose.pid; }).join('; ') +
       '. Merge this pair first; afterward this page offers the next comparison with the record kept.']));
     var holds = el('div', {'class': 'holds'}, [el('span', {'class': 'eyebrow', style: 'align-self:end', text: 'What each holds'}),
-      el('div', {'class': 'colhead keep'}, [el('div', {'class': 'eyebrow', style: 'color:#1F5A8A', text: 'Stays'}), el('b', {text: k.name + ' #' + k.pid})]),
-      el('div', {'class': 'colhead lose'}, [el('div', {'class': 'eyebrow', style: 'color:#9A3F17', text: 'Moved into them, then deleted'}), el('b', {text: l.name + ' #' + l.pid})])]);
+      el('div', {'class': 'colhead keep'}, [el('div', {'class': 'eyebrow', style: 'color:#1F5A8A', text: 'Stays'}), personLink(k.pid, k.name + ' #' + k.pid, true)]),
+      el('div', {'class': 'colhead lose'}, [el('div', {'class': 'eyebrow', style: 'color:#9A3F17', text: 'Moved into them, then deleted'}), personLink(l.pid, l.name + ' #' + l.pid, true)])]);
     function add(cells, kind){
       if (kind) {   // a row that opens to show what is in it, for both records
         var label = cells[0].textContent, det = el('div', {'class': 'detail'}); det.hidden = true;
@@ -2060,14 +2154,21 @@ JS = r"""<script>
     var matched = {}, mkind = {}, byPid = {}; (r.keepFamily || []).concat(r.loseFamily || []).forEach(function(p){ byPid[p.pid] = p; });
     (r.familyMatches || []).forEach(function(m){ matched[m[0]] = m[1]; matched[m[1]] = m[0]; mkind[m[0]] = mkind[m[1]] = m[2] || 'same'; });
     function famList(list){ return el('div', {'class': 'fam'}, list.map(function(p){
-      return el('div', {'class': (p.self ? 'self' : '') + (matched[p.pid] ? ' match' : '')}, [p.name + (p.age != null ? ', ' + p.age : '') + (p.position ? ' \u00b7 ' + p.position : '') + (matched[p.pid] ? ' \u00b7 ' + (mkind[p.pid] == 'maybe' ? 'maybe on both' : 'on both') : '')]); })); }
+      return el('div', {'class': (p.self ? 'self' : '') + (matched[p.pid] ? ' match' : '')}, [personLink(p.pid, p.name), document.createTextNode((p.age != null ? ', ' + p.age : '') + (p.position ? ' \u00b7 ' + p.position : '') + (matched[p.pid] ? ' \u00b7 ' + (mkind[p.pid] == 'maybe' ? 'maybe on both' : 'on both') : ''))]); })); }
     function bdTxt(p){ return p.bm && p.bd ? p.bm + '/' + p.bd + (p.by ? '/' + p.by : '') : 'no birthday'; }
     // the others in both families are duplicates too: compare them next (their own pair, a click away)
     var cmpRows = (r.familyMatches || []).map(function(m){ var a = byPid[m[0]], b = byPid[m[1]]; if (!a || !b) return null;
       return el('div', {'class': 'row'}, [el('span', {style: 'flex:1;min-width:220px', text: a.name + ' #' + a.pid + ' and ' + b.name + ' #' + b.pid + (m[2] == 'maybe' ? ' (' + bdTxt(a) + ' and ' + bdTxt(b) + ')' : '')}),
         el('button', {type: 'button', 'class': 'btn ghost', text: 'Compare these two', onclick: function(){ review(a.pid, b.pid); }})]); }).filter(Boolean);
-    function relList(list){ return list.length ? el('div', {'class': 'muted', text: 'Related: ' + list.map(function(x){ return x.name + (x.rel ? ' (' + x.rel + ')' : ''); }).join(', ')}) : null; }
-    var famCard;
+    // Related families (TouchPoint's Related Families), each one a link to open.
+    function relList(list){ if (!list.length) return null;
+      var d = el('div', {'class': 'muted'}, [document.createTextNode('Related families: ')]);
+      list.forEach(function(x, i){ if (i) d.appendChild(document.createTextNode(', '));
+        d.appendChild(x.pid ? personLink(x.pid, x.name || 'a family') : document.createTextNode(x.name || 'a family'));
+        if (x.rel) d.appendChild(document.createTextNode(' (' + x.rel + ')')); });
+      return d; }
+    var famCard, linkedNote = r.familiesLinked ? el('div', {'class': 'warnt', style: 'margin-top:4px', text: 'Their two families are linked in TouchPoint as related families (' + r.familiesLinked +
+      '). That usually means one person in two homes (custody, grandparents), so check it is really one person before merging.'}) : null;
     if (r.sameFamily) famCard = el('div', {'class': 'card'}, [el('h2', {text: 'Their family'}), el('div', {'class': 'muted', text: 'Both records are in the same family.'}), famList(r.keepFamily), relList(r.keepRelated)]);
     else {
       var nm = (r.familyMatches || []).filter(function(m){ return m[2] != 'maybe'; }).length, nmb = (r.familyMatches || []).length - nm;
@@ -2076,6 +2177,7 @@ JS = r"""<script>
           (nmb ? plural(nmb, 'other person is', 'other people are') + ' probably in both too: the same first name, with a birthday a digit off or missing, so the list above cannot find them. ' : '') +
           (nm || nmb ? 'Merge this pair first, then compare them (the result screen offers it again).' : 'No one else matches between the two families.')}),
         cmpRows.length ? el('div', {'class': 'stack', style: 'gap:6px'}, cmpRows) : null,
+        linkedNote,
         el('div', {'class': 'grid2'}, [el('div', {'class': 'stack', style: 'gap:6px'}, [el('b', {text: k.name + ' #' + k.pid + "'s family (stays)"}), famList(r.keepFamily), relList(r.keepRelated)]),
           el('div', {'class': 'stack', style: 'gap:6px'}, [el('b', {text: l.name + ' #' + l.pid + "'s family"}), famList(r.loseFamily), relList(r.loseRelated)])])]);
     }
@@ -2407,6 +2509,9 @@ JS = r"""<script>
     chosen.forEach(function(f){ moves.push(f.label + ': ' + (f.other || '(blank)') + (f.family ? ' (for the whole family)' : '')); });
     FIELDS.filter(function(f){ return f.pick == '2'; }).forEach(function(f){ moves.push(f.label + ': ' + (f.custom || '(blank)') + ' (typed in)'); });
     var saves = [];
+    // medications: TouchPoint's merge can't move them, so the page does it first
+    if (((r.meds || {}).lose || []).length) saves.push('#' + l.pid + "'s medications (" + r.meds.lose.map(function(x){ return x[1]; }).join(', ') + ') are added to #' + k.pid +
+      ' before the merge, and cleared on #' + l.pid + ". TouchPoint's merge can't move them, and the delete fails while they are there.");
     var addTags = loss.tags.filter(function(t){ return !t.has; });
     if (addTags.length) saves.push('Add ' + k.name + ' (#' + k.pid + ') to ' + plural(addTags.length, 'tag', 'tags') + ' #' + l.pid + ' was in: ' + addTags.map(function(t){ return t.name; }).join(', '));
     loss.ownedTags.forEach(function(t){ saves.push('Rebuild the tag ' + t.name + ' (' + plural(t.n, 'person', 'people') + '), owned by ' + k.name); });
@@ -2423,11 +2528,11 @@ JS = r"""<script>
     CUR.data.medical.filter(function(m){ return m.what == 'replaced'; }).forEach(function(m){ moves.push(m.label + ': "' + m.other + '" replaces "' + m.keep + '"'); });
     var gone = [];
     if (CUR.joinFamily) saves.push('Move ' + k.name + ' (#' + k.pid + ') into the family with ' + names(loss.leavesFamily) + ', with TouchPoint\'s Person > Family > Add');
-    if (CUR.joinFamily && (r.keepRelated || []).length) gone.push('#' + k.pid + "'s related-family link" + (r.keepRelated.length == 1 ? '' : 's') + ' (' + r.keepRelated.map(function(x){ return x.name + (x.rel ? ', ' + x.rel : ''); }).join('; ') + ')' + (r.keepRelated.length == 1 ? ' stays' : ' stay') + ' on its old family, now empty. Add ' + (r.keepRelated.length == 1 ? 'it' : 'them') + ' again on the new family in TouchPoint.');
+    if (CUR.joinFamily && (r.keepRelated || []).length) gone.push('#' + k.pid + "'s related-family link" + (r.keepRelated.length == 1 ? '' : 's') + ' (' + r.keepRelated.map(function(x){ return x.name + (x.rel ? ', ' + x.rel : ''); }).join('; ') + '): added again on the new family after the merge, with the same relationship.');
     if ((l.created || '') < (k.created || '')) gone.push('#' + l.pid + "'s record number and added date (" + l.created + '). #' + k.pid + ' keeps its own (' + k.created + '). Swap to keep the original instead.');
     var memPick = FIELDS.filter(function(f){ return f.mem; })[0];
     if (l.membership.length && (!memPick || memPick.pick != '0')) gone.push('#' + l.pid + "'s membership history (" + l.membership.join('; ') + '), since member status stays #' + k.pid + "'s. Choose #" + l.pid + "'s member status to keep it.");
-    if (loss.familyGone) gone.push('#' + l.pid + "'s family of one, now empty" + (loss.relatedGone ? ', and its ' + plural(loss.relatedGone, 'related-family link', 'related-family links') : ''));
+    if (loss.familyGone) gone.push('#' + l.pid + "'s family of one, now empty" + (loss.relatedGone ? ' (its ' + plural(loss.relatedGone, 'related-family link is', 'related-family links are') + ' added again on the kept family after the merge)' : ''));
     if (loss.leavesFamily.length && !CUR.joinFamily) gone.push('#' + l.pid + "'s place in the family with " + names(loss.leavesFamily) + ': ' + k.name + ' stays in the family of #' + k.pid + '.');
     if (loss.headless) gone.push('#' + l.pid + ' is the head of ' + (loss.leavesFamily.length ? 'the family with ' + names(loss.leavesFamily) + '; afterward that family has no head of household. Add them to the right family in TouchPoint (Person > Family > Add).' : 'this family; afterward set the head of household on the family in TouchPoint.'));
     if (loss.absent) gone.push(plural(loss.absent, 'absent attendance row', 'absent attendance rows') + ' (TouchPoint moves only meetings attended)');
@@ -2522,6 +2627,8 @@ JS = r"""<script>
         LOGID = b.logId || '';
         b.log.forEach(function(t){ logLine(/could not/.test(t) ? 'bad' : 'ok', t); });
         if (!b.log.length) logLine('muted', 'No tags needed saving.');
+        // 2b. medications first: TouchPoint's merge can't move them, and a duplicate that still has any can't be deleted
+        moveMeds(function(okMeds){ if (!okMeds) { finish('Not merged'); return; }
         // 3. TouchPoint's own merge
         var m = logLine('busy', "TouchPoint is merging (this can take a minute)..."); m.insertBefore(el('span', {'class': 'spin'}), m.firstChild);
         var x = new XMLHttpRequest(); x.open('POST', '/Merge/MergeFieldsAndMoveRelated', true);
@@ -2534,6 +2641,7 @@ JS = r"""<script>
         };
         x.onerror = function(){ m.className = 'bad'; m.textContent = 'Lost touch with TouchPoint during the merge. Checking what happened...'; after(); };
         x.send(pairs.map(function(p){ return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]); }).join('&'));
+        });
         // 4. family values back, 5. check it all landed
         function after(){
           post({action: 'after', keep: k.pid, anchor: b.anchor || 0, familyValues: JSON.stringify(b.familyValues || []), carry: JSON.stringify(b.carry || {})}, function(a){
@@ -2550,7 +2658,7 @@ JS = r"""<script>
               if (v.name && v.name != k.name) { logLine('ok', k.name + ' (#' + k.pid + ') is now ' + v.name + (v.former ? ', with ' + v.former + ' as the former name' : '') + '.'); k.name = v.name; }
               var short = v.items.filter(function(i){ return !i.ok; });
               v.items.forEach(function(i){ if (i.want) logLine(i.ok ? 'ok' : 'bad', k.name + ' (#' + k.pid + ') now has ' + i.got + ' ' + i.what + (i.ok ? ', everything from both records' : ' (expected ' + i.want + ')')); });
-              joinFamily(function(){ bringAlong(function(moved){
+              joinFamily(function(){ bringAlong(function(moved){ relinkFamilies(function(){
                 var left = CUR.data.loss.headless ? CUR.data.loss.leavesFamily.filter(function(x){ return moved.indexOf(x.pid) < 0; }) : [];
                 if (left.length) { var d = logLine('bad', 'Still to do in TouchPoint: ' + names(left) + (left.length == 1 ? ' is' : ' are') + ' in a family with no head of household now. Open and add to the right family (Family > Add): ');
                   left.forEach(function(x, i){ d.appendChild(el('a', {href: '/Person2/' + x.pid, target: '_blank', rel: 'noopener', text: (i ? ', ' : '') + x.name})); }); }
@@ -2570,13 +2678,64 @@ JS = r"""<script>
                   $('mgdlog').appendChild(nb); }
                 PAIRS = PAIRS.filter(function(p){ return p.lose.pid != l.pid && p.keep.pid != l.pid; });
                 finish(v.gone && !short.length ? 'Merged, and checked' : 'Merged, with something to check');
-              }); });
+              }); }); });
             });
             });
           });
         }
       });
     });
+  }
+  // Medications (TouchPoint's newer list): the person kept gets every one from both records, then the
+  // duplicate's list is emptied, through TouchPoint's own Registrations > Edit (the whole form is read
+  // and sent back, so only the medications change). Without this the merge stops before deleting it.
+  function moveMeds(done){
+    var md = CUR.data.meds || {}, k = CUR.data.keep, l = CUR.data.lose;
+    var lose = (md.lose || []).map(function(x){ return x[0]; }), keep = (md.keep || []).map(function(x){ return x[0]; });
+    if (!lose.length) { done(true); return; }
+    var union = keep.slice(); lose.forEach(function(i){ if (union.indexOf(i) < 0) union.push(i); });
+    var names = (md.lose || []).map(function(x){ return x[1]; }).join(', ');
+    var m = logLine('busy', 'Moving medications (' + names + ') onto #' + k.pid + ' first: TouchPoint\'s merge can\'t move them...'); m.insertBefore(el('span', {'class': 'spin'}), m.firstChild);
+    function fail(why){ m.className = 'bad'; m.textContent = 'Stopped before merging: ' + why + ' TouchPoint\'s merge would stop halfway with medications still on #' + l.pid + '. In TouchPoint, open #' + l.pid +
+      ' > Registrations > Edit, give those medications to #' + k.pid + ', clear them on #' + l.pid + ', then merge.'; done(false); }
+    var step2 = function(){ setMeds(l.pid, [], function(ok2, w2){ if (!ok2) { fail('could not clear the medications on #' + l.pid + ' (' + w2 + ').'); return; }
+      post({action: 'meds', pids: k.pid + ',' + l.pid}, function(r){
+        var now = r.success ? r.meds : {}, kNow = (now[k.pid] || []).map(function(x){ return x[0]; }), lNow = now[l.pid] || [];
+        var missing = union.filter(function(i){ return kNow.indexOf(i) < 0; });
+        if (!r.success || lNow.length || missing.length) { fail(!r.success ? r.message : (lNow.length ? '#' + l.pid + ' still has medications.' : '#' + k.pid + ' is missing some of them.')); return; }
+        m.className = 'ok'; m.textContent = '#' + k.pid + ' now has every medication from both records (' + names + '), and #' + l.pid + '\'s list is cleared for the merge.'; done(true); }); }); };
+    if (union.length == keep.length) { step2(); return; }
+    setMeds(k.pid, union, function(ok1, w1){ if (!ok1) { fail('could not add them to #' + k.pid + ' (' + w1 + ').'); return; } step2(); });
+  }
+  function setMeds(pid, ids, done){
+    var g = new XMLHttpRequest(); g.open('POST', '/Person2/RegistrationsEdit', true);
+    g.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+    g.onload = function(){
+      if (g.status != 200) { done(false, 'status ' + g.status); return; }
+      var doc = new DOMParser().parseFromString(g.responseText, 'text/html');
+      var form = doc.querySelector('form') || doc;
+      if (!form.querySelector('[name="PeopleId"]') && !doc.querySelector('[name="Medications"]')) { done(false, 'the Registrations form did not load'); return; }
+      var pairs = [], hasPid = false;
+      Array.prototype.forEach.call(form.querySelectorAll('input, select, textarea'), function(e){
+        var n = e.getAttribute('name'); if (!n || e.disabled || n == 'Medications') return;
+        if (n == 'PeopleId') hasPid = true;
+        var t = (e.getAttribute('type') || '').toLowerCase(), tag = e.tagName.toLowerCase();
+        if (t == 'radio' || t == 'checkbox') { if (e.hasAttribute('checked')) pairs.push([n, e.getAttribute('value') || 'on']); return; }
+        if (t == 'submit' || t == 'button' || t == 'file') return;
+        if (tag == 'select') { var o = e.querySelector('option[selected]') || e.querySelector('option'); pairs.push([n, o ? (o.hasAttribute('value') ? o.getAttribute('value') : o.textContent) : '']); return; }
+        if (tag == 'textarea') { pairs.push([n, e.textContent]); return; }
+        pairs.push([n, e.getAttribute('value') || '']);
+      });
+      if (!hasPid) pairs.push(['PeopleId', String(pid)]);
+      ids.forEach(function(i){ pairs.push(['Medications', String(i)]); });
+      var u = new XMLHttpRequest(); u.open('POST', '/Person2/RegistrationsUpdate', true);
+      u.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+      u.onload = function(){ done(u.status == 200, 'status ' + u.status); };
+      u.onerror = function(){ done(false, 'TouchPoint did not answer'); };
+      u.send(pairs.map(function(p){ return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]); }).join('&'));
+    };
+    g.onerror = function(){ done(false, 'TouchPoint did not answer'); };
+    g.send('PeopleId=' + pid);
   }
   // the person kept joins the family the other record was in (TouchPoint's Person > Family > Add)
   function joinFamily(done){
@@ -2624,6 +2783,38 @@ JS = r"""<script>
     };
     x.onerror = function(){ m.className = 'bad'; m.textContent = 'Could not reach TouchPoint to add ' + names(list) + ' to the family.'; done([]); };
     x.send(f.join('&'));
+  }
+  // Related families: TouchPoint leaves a family's related-family links on it when the merge or a
+  // family move empties it. Each one is added again on the kept person's family (TouchPoint's own
+  // Related Families > Add), and its relationship text put back.
+  function relinkFamilies(done){
+    var k = CUR.data.keep, l = CUR.data.lose, olds = [];
+    if (k.fid) olds.push(k.fid); if (l.fid && l.fid != k.fid) olds.push(l.fid);
+    if (!olds.length) { done(); return; }
+    post({action: 'relinks', keep: k.pid, olds: olds.join(',')}, function(r){
+      if (!r.success) { logLine('bad', 'Could not check related families: ' + r.message); done(); return; }
+      var links = (r.links || []).slice();
+      if (!links.length) { done(); return; }
+      (function next(){
+        var x = links.shift(); if (!x) { done(); return; }
+        var label = 'the ' + (x.name || 'related') + ' family' + (x.rel ? ' (' + x.rel + ')' : '');
+        var m = logLine('busy', 'Linking ' + label + ' to the family of #' + k.pid + '...'); m.insertBefore(el('span', {'class': 'spin'}), m.firstChild);
+        var a = new XMLHttpRequest(); a.open('POST', '/SearchAdd2/CommitAdd', true);
+        a.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+        a.onload = function(){ var j = null; try { j = JSON.parse(a.responseText); } catch(e){}
+          if (!(a.status == 200 && j && !j.error)) { m.className = 'bad'; m.textContent = 'TouchPoint did not link ' + label + (j && j.error ? ': ' + j.error : ' (status ' + a.status + ')') + '. Add it in TouchPoint: Person > Family > Related Families.'; next(); return; }
+          if (!x.rel) { m.className = 'ok'; m.textContent = label.charAt(0).toUpperCase() + label.slice(1) + ' is linked to the family of #' + k.pid + ' again.'; next(); return; }
+          var u = new XMLHttpRequest(); u.open('POST', '/Person2/UpdateRelation/' + k.pid + '/' + r.keepFid + '/' + x.fid, true);
+          u.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+          u.onload = function(){ m.className = u.status == 200 ? 'ok' : 'bad';
+            m.textContent = u.status == 200 ? label.charAt(0).toUpperCase() + label.slice(1) + ' is linked to the family of #' + k.pid + ' again.'
+              : label + ' is linked again, but its relationship (' + x.rel + ') did not save. Type it in TouchPoint: Person > Family > Related Families.'; next(); };
+          u.onerror = function(){ m.className = 'bad'; m.textContent = label + ' is linked again; type its relationship (' + x.rel + ') in TouchPoint.'; next(); };
+          u.send('value=' + encodeURIComponent(x.rel)); };
+        a.onerror = function(){ m.className = 'bad'; m.textContent = 'Could not reach TouchPoint to link ' + label + '.'; next(); };
+        a.send(['AddContext=relatedfamily', 'PrimaryKeyForContextType=' + k.pid, encodeURIComponent('PendingList[0].PeopleId') + '=' + x.pid].join('&'));
+      })();
+    });
   }
   $('mgdnext').onclick = function(){ show('mglist'); draw(); };
 
