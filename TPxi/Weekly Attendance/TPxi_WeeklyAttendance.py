@@ -3,24 +3,6 @@
 #####################################################################
 # Weekly Attendance Dashboard
 #####################################################################
-# Written By: Ben Swaby (TPxi Software, LLC)
-# Email: bswaby@fbchtn.org                                                                                                      
-# Website: https://tpxisoftware.com
-# GitHub: https://github.com/bswaby/Touchpoint  (50+ free tools)                                                                
-# ----------------------------------------------------------------                                                              
-# These tools are free because they should be.
-# If they've saved you time or helped your team, and you want to                                                                
-# support continued development, check out:                                                                                     
-#
-# DisplayCache(TM) - church digital signage that integrates with TouchPoint(R)                                                  
-# https://displaycache.com                                
-#
-# TPxi Go(TM) - your church contacts, wherever you work.
-# Look up anyone in TouchPoint(R), log calls and emails from Outlook                                                            
-# or your phone. No tab switching, no lost context.
-# https://tpxigo.com                                                                                                            
-# ----------------------------------------------------------------
-
 #  Key Features
 
 #  - Real-time attendance tracking across multiple programs/divisions
@@ -46,8 +28,38 @@
 #  - Campus assignments
 #  - Historical attendance patterns
 
+#written by: Ben Swaby
+#email: bswaby@fbchtn.org
 
-# ---------------------------------------------------------------
+# Update Notes 12/15/2026 (2.1.0):
+# - Updates like the other TPxi tools: admins see a note when a newer Weekly Attendance is
+#   out, and Update now installs it. Your settings at the top (USER CONFIG FIELDS to START
+#   OF CODE) are kept; a setting that is new in the update is added at its default.
+# - Class rows line up with their headings: they now have an Enrolled number (counted the
+#   same way as the division and program totals, so a division's classes add up to it) and
+#   show this year and last year once each. Before, the class numbers slid one column over,
+#   so "Enrolled" showed this week's attendance and last year's number showed twice.
+# - With DEFAULT_COLLAPSED = False a division's enrollment no longer counts its classes twice.
+# - Brief mode's "View Full Report" link goes to your church and this report's own name
+#   (it pointed at FBCH's site).
+# - Enrollment Metrics reads the programs in ENROLLMENT_ANALYSIS_PROGRAMS (it was fixed to
+#   "Connect Group Attendance"), and the Weekly Actuals card uses ENROLLMENT_RATIO_PROGRAM's name.
+# - New SHOW_ENROLLMENT_METRICS setting turns the Enrollment Metrics section off.
+# - EMAIL_TO notes now say what works: "self", a PeopleId, or a saved search name
+#   (there is no attendance_group setting, and an email address does not work).
+
+# Update Notes 11/30/2026:
+# - Connect Group Attendance now counts each person once per day in TRUE_UNIQUE_DIVISIONS
+#   (Preschool) everywhere: Weekly Actuals, program tables, 4 week, YTD and last year.
+#   It now matches the Enrollment Metrics attendance.
+# - A short note under Connect Group Attendance (Weekly Actuals, program table, Enrollment
+#   Metrics) says Preschool is counted once per person and how many fewer that is than
+#   adding up each hour.
+# - Sped up the counted-once queries (they made the report hang).
+
+# Update Notes 10/19/2026:
+# - Enrollment Metrics: divisions in TRUE_UNIQUE_DIVISIONS (Preschool) count each person once
+#   ("True Unique") instead of adding up check-ins, so attending two hours no longer counts twice
 
 # Update Notes 01/07/2026:
 # - Added a brief mode for executives only folks 
@@ -154,9 +166,14 @@ EXCLUDED_PROGRAMS =  ['VBS 2025 K-5', 'VBS 2025 Preschool','VBS 2025 Special Fri
 EMAIL_FROM_NAME = "Attendance Reports"
 EMAIL_FROM_ADDRESS = "attendance@church.org"
 EMAIL_SUBJECT = "Weekly Attendance Report"
-# Default email recipient: "self" to send to current user, or email address/PeopleId
-# Can also use "attendance_group" to send to a specific group (configure in TouchPoint)
-EMAIL_TO = "ConnectAttendanceEmail"  # Options: "self", email address, or PeopleId
+# Default email recipient. One of:
+#   "self"                 the person sending it
+#   a PeopleId (number)    one person, e.g. 12345
+#   a saved search name    everyone it finds, e.g. "ConnectAttendanceEmail"
+# To send to everyone in an involvement, make a saved search in Search Builder for
+# members of that involvement (e.g. involvement 1849), save it with a name, and put
+# that name here. An email address does not work here.
+EMAIL_TO = "ConnectAttendanceEmail"
 
 # Enable or disable performance debugging (set to True to show timing information)
 DEBUG_PERFORMANCE = False
@@ -166,7 +183,12 @@ DEBUG_PERFORMANCE = False
 ENROLLMENT_RATIO_WEEKS = 12  # Default to 12 week rolling window
 PROSPECT_CONVERSION_WEEKS = 12
 
-# Programs to analyze for enrollment ratios (empty list means analyze all)
+# Show the Enrollment Metrics section (enrollment, attendance, ratio and the In-reach /
+# Good Ratio / Outreach counts by division) on the page and in the email.
+SHOW_ENROLLMENT_METRICS = True
+
+# Programs Enrollment Metrics looks at (names as spelled in TouchPoint). An empty list
+# also hides the section.
 ENROLLMENT_ANALYSIS_PROGRAMS = ['Connect Group Attendance']
 
 # Member type ID for prospects
@@ -183,6 +205,16 @@ ENROLLMENT_RATIO_THRESHOLDS = {
 # Set to True to count ALL enrolled members (true enrollment count)
 # Set to False to only count members who had attendance during the period (legacy behavior)
 INCLUDE_ALL_ENROLLMENTS = True
+
+# Divisions in Enrollment Metrics that count each person once ("True Unique")
+# instead of adding up every check-in. Use it where people attend more than one
+# hour in the same week, like Preschool, so they are not counted twice.
+# List division names (as spelled in TouchPoint, case does not matter) or
+# division IDs. Only divisions in ENROLLMENT_ANALYSIS_PROGRAMS are matched.
+# Applies to every attendance number in the report (this week, last year, 4 week,
+# YTD), counting each person once per day, so totals match Enrollment Metrics.
+# Empty list turns it off.
+TRUE_UNIQUE_DIVISIONS = ['Preschool']
 
 # Exceptions Configuration
 # Name of the TextContent that stores exception dates
@@ -201,6 +233,170 @@ import datetime
 import re
 import traceback
 import time
+import json
+
+# ---- Updates (Dec 2026, like TPxi Texting) ------------------------------------------
+# Admins see a note on the report when a newer Weekly Attendance is published, and
+# Update now saves it over this script, under whatever name it was saved as. The
+# settings above (between USER CONFIG FIELDS and START OF CODE) are THIS church's, so
+# an update keeps them as they are and only adds any setting that is new, with its
+# default. Everything from START OF CODE down comes from the new version.
+WEEKLY_ATTENDANCE_VERSION = '2.1.0'
+DC_SCRIPT_ID = 'TPxi_WeeklyAttendance'
+DC_API_BASE = 'https://scripts.displaycache.com/api/touchpoint'
+DC_API_WORKER = 'https://touchpoint-scripts.bswaby.workers.dev/api/touchpoint'
+
+# Settings added after a church's copy was made: their defaults, in case an older
+# settings section is kept without them.
+try:
+    SHOW_ENROLLMENT_METRICS
+except NameError:
+    SHOW_ENROLLMENT_METRICS = True
+
+
+def wa_dc_headers():
+    """Who is asking, for the script service's "who runs what" (no names, no people):
+    the church's address, the script and its version. Setting TPxiSendHost = 0 turns
+    the address off."""
+    h = {}
+    try:
+        if str(model.Setting("TPxiSendHost", "1")).strip() in ("0", "false", "False"):
+            return h
+    except Exception:
+        pass
+    try:
+        host = str(model.CmsHost or "").strip()
+    except Exception:
+        host = ""
+    if host:
+        h["X-CmsHost"] = host
+    h["X-TPxi-Script"] = DC_SCRIPT_ID
+    h["X-TPxi-Version"] = WEEKLY_ATTENDANCE_VERSION
+    return h
+
+
+_WA_SET_START = re.compile(r'^#### USER CONFIG FIELDS.*$', re.M)
+_WA_SET_END = re.compile(r'^#### START OF CODE.*$', re.M)
+_WA_SET_NAME = re.compile(r'^([A-Z][A-Z0-9_]*)\s*=', re.M)
+
+
+def wa_merge_settings(current, new):
+    """(script, [new setting names]): the new version with this church's settings
+    section kept, plus any setting the new version adds (with its comment and default).
+    None when either copy has lost its USER CONFIG FIELDS / START OF CODE headings."""
+    cs, ce = _WA_SET_START.search(current), _WA_SET_END.search(current)
+    ns, ne = _WA_SET_START.search(new), _WA_SET_END.search(new)
+    if not (cs and ce and ns and ne) or ce.start() < cs.end() or ne.start() < ns.end():
+        return None, []
+    mine = current[cs.end():ce.start()]
+    theirs = new[ns.end():ne.start()]
+    have = set(_WA_SET_NAME.findall(mine))
+    lines = theirs.split('\n')
+    added, extra = [], []
+    for i, line in enumerate(lines):
+        m = _WA_SET_NAME.match(line)
+        if not m or m.group(1) in have:
+            continue
+        k = i
+        while k > 0 and lines[k - 1].startswith('#') and not lines[k - 1].startswith('####'):
+            k -= 1                       # its comment lines above
+        j = i + 1
+        while j < len(lines) and lines[j][:1] in (' ', '\t', ')', ']', '}'):
+            j += 1                       # a value over several lines
+        added.append(m.group(1))
+        extra.append('\n'.join(lines[k:j]))
+    if extra:
+        note = '\n# Added by an update (Weekly Attendance %s): new settings, at their defaults.\n' % WEEKLY_ATTENDANCE_VERSION
+        cut = mine.rfind('\n#####')
+        if cut < 0:
+            cut = len(mine)
+        mine = mine[:cut] + '\n' + note + '\n\n'.join(extra) + '\n' + mine[cut:]
+    return new[:ns.end()] + mine + new[ne.start():], added
+
+
+def wa_apply_update():
+    """Admin only. Saves the newest Weekly Attendance over this script (under the name it
+    was saved as), keeping this church's settings section."""
+    if not model.UserIsInRole('Admin'):
+        return {'success': False, 'message': 'Only a TouchPoint admin can update this report.'}
+    name = re.sub(r'[^\w.\- ]', '', getattr(model.Data, 'script_name', '') or '') or DC_SCRIPT_ID
+    try:
+        code = model.RestGet(DC_API_WORKER + '/scripts/' + DC_SCRIPT_ID, wa_dc_headers()) or ''
+    except Exception as e:
+        return {'success': False, 'message': 'Could not download the update: %s' % e}
+    code = unicode(code).replace('\r', '')
+    # Never save something that is not this report: an error page, an empty reply or
+    # another tool would break the report for everyone.
+    if len(code) < 50000 or 'WEEKLY_ATTENDANCE_VERSION' not in code or 'class AttendanceReport' not in code:
+        return {'success': False, 'message': 'The download did not look like Weekly Attendance, so nothing was changed.'}
+    current = unicode(model.PythonContent(name) or '').replace('\r', '')
+    if not current:
+        return {'success': False, 'message': 'Could not read %s to keep its settings, so nothing was changed.' % name}
+    merged, added = wa_merge_settings(current, code)
+    if merged is None:
+        return {'success': False, 'message': 'The settings section (USER CONFIG FIELDS to START OF CODE) was not found, so nothing was changed.'}
+    m = re.search(r"WEEKLY_ATTENDANCE_VERSION = '([\d.]+)'", code)
+    model.WriteContentPython(name, merged)
+    msg = 'Updated %s. Your settings were kept.' % name
+    if added:
+        msg += ' New settings added at their defaults: %s.' % ', '.join(added)
+    return {'success': True, 'version': m.group(1) if m else '', 'message': msg + ' Reloading.'}
+
+
+def wa_update_banner():
+    """For admins: a note when a newer Weekly Attendance is published (checked in the
+    browser), with Update now."""
+    try:
+        if not model.UserIsInRole('Admin'):
+            return ''
+    except Exception:
+        return ''
+    return """
+<div id="waUpdate" style="display:none;margin:0 0 12px;padding:10px 14px;background:#fff8e1;border:1px solid #f0c36d;border-radius:6px;font-size:14px;"></div>
+<script>
+(function(){
+  var ID = %s, MINE = %s, API = %s;
+  function newer(pub, mine){
+    var a = String(pub || '').split('.'), b = String(mine || '').split('.');
+    for (var i = 0; i < Math.max(a.length, b.length); i++){
+      var x = parseInt(a[i], 10) || 0, y = parseInt(b[i], 10) || 0;
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+  function scriptName(){ var m = location.pathname.match(/\\/PyScript(?:Form)?\\/([^\\/?#]+)/); return m ? decodeURIComponent(m[1]) : ID; }
+  var skip = ''; try { skip = sessionStorage.getItem('waupdate.later') || ''; } catch(e) {}
+  var vx = new XMLHttpRequest();
+  vx.open('GET', API + '/script-versions?s=' + encodeURIComponent(ID) + '&v=' + encodeURIComponent(MINE), true); vx.timeout = 5000;
+  vx.onload = function(){
+    try {
+      var latest = JSON.parse(vx.responseText)[ID];
+      if (!latest || !newer(latest, MINE) || skip == latest) return;
+      var b = document.getElementById('waUpdate');
+      b.innerHTML = '<b>A newer Weekly Attendance is out.</b> You have ' + MINE + ', the newest is ' + latest
+        + '. Your settings at the top of the script stay as they are. '
+        + '<button type="button" id="waupdgo">Update now</button> <button type="button" id="waupdlater">Later</button> <span id="waupdst"></span>';
+      b.style.display = '';
+      document.getElementById('waupdlater').onclick = function(){ try { sessionStorage.setItem('waupdate.later', latest); } catch(e) {} b.style.display = 'none'; };
+      document.getElementById('waupdgo').onclick = function(){
+        if (!confirm('Update Weekly Attendance from ' + MINE + ' to ' + latest + '? Your settings stay as they are.')) return;
+        var go = this; go.disabled = true; document.getElementById('waupdst').textContent = 'Updating...';
+        var x = new XMLHttpRequest();
+        x.open('POST', location.pathname.replace('/PyScript/', '/PyScriptForm/'), true);
+        x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+        x.onload = function(){
+          var r; try { r = JSON.parse(x.responseText); } catch(e) { r = {success: false, message: 'Unexpected reply.'}; }
+          document.getElementById('waupdst').textContent = r.message || '';
+          if (r.success) setTimeout(function(){ location.reload(); }, 1200); else go.disabled = false;
+        };
+        x.onerror = function(){ go.disabled = false; document.getElementById('waupdst').textContent = 'Network error.'; };
+        x.send('wa_update=1&script_name=' + encodeURIComponent(scriptName()));
+      };
+    } catch(e) {}
+  };
+  vx.send();
+})();
+</script>""" % (json.dumps(DC_SCRIPT_ID), json.dumps(WEEKLY_ATTENDANCE_VERSION), json.dumps(DC_API_BASE))
 
 # Add this at the very beginning of your script, immediately after your config section
 # Before you define any classes or do any processing
@@ -895,6 +1091,58 @@ class AttendanceReport:
             # On any error, return 0
             return 0
     
+    def report_base_url(self):
+        """This report's own address at this church (the brief mode link): TouchPoint's
+        address and the name the script was saved under, not FBCH's."""
+        try:
+            host = (model.CmsHost or '').rstrip('/')
+        except Exception:
+            host = ''
+        try:
+            name = model.ScriptName or 'TPxi_WeeklyAttendance'
+        except Exception:
+            name = 'TPxi_WeeklyAttendance'
+        return '{}/PyScript/{}'.format(host, name)
+
+    def get_org_enrollment_counts(self):
+        """{OrganizationId: enrolled} for every class in the report, counted the same way as
+        the division and program rows (members as of the report date; not prospects or
+        inactive, not deceased or archived), so a division's classes add up to its total.
+        TouchPoint's stored MemberCount counts differently and can lag. One query, kept."""
+        if getattr(self, '_org_enrollment_counts', None) is not None:
+            return self._org_enrollment_counts
+        if hasattr(self.report_date, 'strftime'):
+            date_str = self.report_date.strftime('%Y-%m-%d')
+        else:
+            date_str = str(self.report_date)
+        sql = """
+            SELECT om.OrganizationId, COUNT(*) AS EnrolledCount
+            FROM OrganizationMembers om
+            JOIN Organizations o ON o.OrganizationId = om.OrganizationId
+            JOIN People pe ON pe.PeopleId = om.PeopleId
+            WHERE o.OrganizationStatusId = 30
+            AND EXISTS (SELECT 1 FROM OrganizationStructure os
+                        JOIN Division d ON d.Id = os.DivId
+                        JOIN Program p ON p.Id = d.ProgId
+                        WHERE os.OrgId = om.OrganizationId
+                        AND p.RptGroup IS NOT NULL AND p.RptGroup <> ''
+                        AND d.ReportLine IS NOT NULL AND d.ReportLine <> '')
+            AND (om.EnrollmentDate IS NULL OR om.EnrollmentDate <= '{0}')
+            AND (om.InactiveDate IS NULL OR om.InactiveDate > '{0}')
+            AND om.MemberTypeId NOT IN (230,311)  -- InActive (230) and Prospect (311)
+            AND (pe.DeceasedDate IS NULL OR pe.DeceasedDate > '{0}')
+            AND (pe.DropDate IS NULL OR pe.DropDate > '{0}')
+            GROUP BY om.OrganizationId
+        """.format(date_str)
+        counts = {}
+        try:
+            for row in q.QuerySql(sql):
+                counts[int(row.OrganizationId)] = int(row.EnrolledCount or 0)
+        except Exception as e:
+            print('<!-- Class enrollment counts failed: {} -->'.format(str(e)))
+        self._org_enrollment_counts = counts
+        return counts
+
     def get_organizations_sql(self, division_id):
         """SQL to get organizations for a specific division using OrganizationStructure."""
         return '''
@@ -980,6 +1228,120 @@ class AttendanceReport:
         """
         return q.QuerySql(sql)
     
+    def get_true_unique_scope(self):
+        """Programs and classes that hold a TRUE_UNIQUE_DIVISIONS division (cached)."""
+        if hasattr(self, '_true_unique_scope'):
+            return self._true_unique_scope
+        scope = {'progs': set(), 'orgs': set(), 'names': {}}
+        ids = self.get_true_unique_division_ids()
+        if ids:
+            id_list = ",".join(str(int(i)) for i in sorted(ids))
+            try:
+                for row in q.QuerySql("SELECT ProgId, LTRIM(RTRIM(Name)) AS Name FROM Division WHERE Id IN ({0}) AND ProgId IS NOT NULL ORDER BY Name".format(id_list)):
+                    scope['progs'].add(int(row.ProgId))
+                    scope['names'].setdefault(int(row.ProgId), []).append(row.Name or 'Unnamed')
+                for row in q.QuerySql("SELECT DISTINCT OrgId FROM DivOrg WHERE DivId IN ({0})".format(id_list)):
+                    scope['orgs'].add(int(row.OrgId))
+            except Exception as e:
+                print "<!-- Error reading TRUE_UNIQUE_DIVISIONS scope: {} -->".format(str(e))
+        self._true_unique_scope = scope
+        return scope
+
+    def get_program_id_by_name(self, name):
+        """Program Id for a name, cached; None if not found."""
+        cache = self.__dict__.setdefault('_program_ids', {})
+        if name not in cache:
+            row = q.QuerySqlTop1("SELECT TOP 1 Id FROM Program WHERE Name = '{0}'".format(str(name).replace("'", "''")))
+            cache[name] = int(row.Id) if row and row.Id else None
+        return cache[name]
+
+    def true_unique_note(self, program_id):
+        """Explains a program's count this week when TRUE_UNIQUE_DIVISIONS apply,
+        like "Preschool counted once per person (101 fewer than adding up each
+        hour)". Empty when no counted-once division is in the program."""
+        cache = self.__dict__.setdefault('_true_unique_notes', {})
+        key = int(program_id) if program_id else 0
+        if key in cache:
+            return cache[key]
+        note = ""
+        try:
+            scope = self.get_true_unique_scope()
+            if key and key in scope['progs']:
+                unique = self.get_week_attendance_data(
+                    self.week_start_date, self.report_date, program_id=key)['total'] or 0
+                self._true_unique_off = True
+                try:
+                    summed = self.get_week_attendance_data(
+                        self.week_start_date, self.report_date, program_id=key)['total'] or 0
+                finally:
+                    self._true_unique_off = False
+                names = scope['names'].get(key, [])
+                label = " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else (names[0] if names else "Some groups")
+                note = "{0} counted once per person".format(label)
+                fewer = int(round(summed - unique))
+                if fewer > 0:
+                    note += " ({0:,} fewer than adding up each hour)".format(fewer)
+        except Exception as e:
+            print "<!-- Error building counted-once note: {} -->".format(str(e))
+            note = ""
+        cache[key] = note
+        return note
+
+    def true_unique_sql(self, date_where, program_id=None, division_id=None, org_id=None):
+        """SQL pieces that count TRUE_UNIQUE_DIVISIONS once per person per day.
+
+        Each person is credited to the first meeting they attended in that
+        division that day, so adding up meetings gives distinct people while
+        hour and class rows still add up to the division total.
+        date_where is a filter on Meetings aliased m; keep it on the bare
+        m.MeetingDate column so SQL Server can use the index. DivOrg is used
+        here, not the OrganizationStructure view, which totals every class
+        and made this take a minute or more.
+        Returns (prep, join, count_expr). prep fills the temp table
+        #TrueUniqueFirst and ends with a semicolon, so it goes in front of the
+        query's WITH. A temp table, not a CTE: inlined, SQL Server reran it for
+        every meeting row.
+        """
+        plain = ("", "", "COALESCE(m.MaxCount, 0)")
+        ids = self.get_true_unique_division_ids()
+        if not ids or getattr(self, '_true_unique_off', False):
+            return plain
+        # Skip the extra work when the query is about something else (same
+        # precedence as the builders: class, then division, then program)
+        if org_id or division_id or program_id:
+            scope = self.get_true_unique_scope()
+            if org_id:
+                hit = int(org_id) in scope['orgs']
+            elif division_id:
+                hit = int(division_id) in ids
+            else:
+                hit = int(program_id) in scope['progs']
+            if not hit:
+                return plain
+        id_list = ",".join(str(int(i)) for i in sorted(ids))
+        cte = """IF OBJECT_ID('tempdb..#TrueUniqueFirst') IS NOT NULL DROP TABLE #TrueUniqueFirst;
+                SELECT x.MeetingId, x.DivId, COUNT(*) AS FirstCount
+                INTO #TrueUniqueFirst
+                FROM (
+                    SELECT a.MeetingId, dvo.DivId,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY a.PeopleId, dvo.DivId, CONVERT(date, m.MeetingDate)
+                            ORDER BY m.MeetingDate, m.MeetingId) AS rn
+                    FROM DivOrg dvo
+                    JOIN Meetings m ON m.OrganizationId = dvo.OrgId
+                    JOIN Attend a ON a.MeetingId = m.MeetingId
+                    WHERE dvo.DivId IN ({0})
+                    AND a.AttendanceFlag = 1
+                    AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL)
+                    AND ({1})
+                ) x
+                WHERE x.rn = 1
+                GROUP BY x.MeetingId, x.DivId;
+            """.format(id_list, date_where)
+        join = "LEFT JOIN #TrueUniqueFirst tu ON tu.MeetingId = m.MeetingId AND tu.DivId = os.DivId"
+        expr = "CASE WHEN os.DivId IN ({0}) THEN COALESCE(tu.FirstCount, 0) ELSE COALESCE(m.MaxCount, 0) END".format(id_list)
+        return cte, join, expr
+
     def get_batch_attendance_data(self, date_ranges):
         """
         Fetch attendance data for multiple date ranges in a single query.
@@ -989,6 +1351,11 @@ class AttendanceReport:
         """
         # Build UNION ALL query for all date ranges
         query_parts = []
+        range_filters = []
+        for start_date, end_date in date_ranges.values():
+            range_filters.append("(m.MeetingDate >= '{0}' AND m.MeetingDate < DATEADD(DAY, 1, '{1}'))".format(
+                ReportHelper.format_date(start_date), ReportHelper.format_date(end_date)))
+        tu_cte, tu_join, count_expr = self.true_unique_sql(" OR ".join(range_filters) or "1=0")
         
         for range_id, (start_date, end_date) in date_ranges.items():
             # Format dates for SQL
@@ -1005,11 +1372,12 @@ class AttendanceReport:
                 p.Name as ProgramName,
                 CONVERT(date, m.MeetingDate) as MeetingDate,
                 DATEPART(HOUR, m.MeetingDate) as MeetingHour,
-                COALESCE(m.MaxCount, 0) as AttendCount
+                {count_expr} as AttendCount
             FROM Meetings m
             JOIN OrganizationStructure os ON os.OrgId = m.OrganizationId
             JOIN Division d ON os.DivId = d.Id
             JOIN Program p ON p.Id = d.ProgId
+            {tu_join}
             WHERE CONVERT(date, m.MeetingDate) BETWEEN '{start_date}' AND '{end_date}'
             AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL)
             AND p.RptGroup IS NOT NULL AND p.RptGroup <> ''
@@ -1017,7 +1385,9 @@ class AttendanceReport:
             """.format(
                 range_id=range_id,
                 start_date=start_date_str,
-                end_date=end_date_str
+                end_date=end_date_str,
+                count_expr=count_expr,
+                tu_join=tu_join
             )
             
             query_parts.append(query_part)
@@ -1027,7 +1397,7 @@ class AttendanceReport:
         
         # Add final select to aggregate results
         final_query = """
-        WITH CombinedAttendance AS (
+        {1}WITH CombinedAttendance AS (
             {0}
         )
         SELECT 
@@ -1041,7 +1411,7 @@ class AttendanceReport:
             COUNT(*) as MeetingCount
         FROM CombinedAttendance
         GROUP BY RangeId, OrganizationId, DivId, ProgId, ProgramName, MeetingHour
-        """.format(full_query)
+        """.format(full_query, tu_cte)
         
         return q.QuerySql(final_query)
 
@@ -1054,10 +1424,13 @@ class AttendanceReport:
         # Add time components to make the dates include the full day
         start_date_time_str = start_date_str + " 00:00:00"
         end_date_time_str = end_date_str + " 23:59:59"
+        tu_cte, tu_join, count_expr = self.true_unique_sql(
+            "m.MeetingDate BETWEEN '{0}' AND '{1}'".format(start_date_time_str, end_date_time_str),
+            program_id, division_id, org_id)
         
         # Base query structure with conditions for meetings
         sql = """
-            WITH WeekAttendance AS (
+            {tu_cte}WITH WeekAttendance AS (
                 SELECT DISTINCT
                     m.MeetingId,
                     m.OrganizationId,
@@ -1066,16 +1439,17 @@ class AttendanceReport:
                     p.Name as ProgramName,
                     CONVERT(date, m.MeetingDate) as MeetingDate,
                     DATEPART(HOUR, m.MeetingDate) as MeetingHour,
-                    COALESCE(m.MaxCount, 0) as AttendCount
+                    {count_expr} as AttendCount
                 FROM Meetings m
                 JOIN OrganizationStructure os ON os.OrgId = m.OrganizationId
                 JOIN Division d ON os.DivId = d.Id
                 JOIN Program p ON p.Id = os.ProgId
+                {tu_join}
                 WHERE CONVERT(datetime, m.MeetingDate) BETWEEN '{0}' AND '{1}'
                 AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL) -- Only include meetings that actually happened
                 AND p.RptGroup IS NOT NULL AND p.RptGroup <> ''
                 AND d.ReportLine IS NOT NULL AND d.ReportLine <> ''
-        """.format(start_date_time_str, end_date_time_str)
+        """.replace("{tu_cte}", tu_cte).replace("{tu_join}", tu_join).replace("{count_expr}", count_expr).format(start_date_time_str, end_date_time_str)
         
         # Add filters based on parameters
         if org_id:
@@ -1108,10 +1482,13 @@ class AttendanceReport:
         # Add time components to make the dates include the full day
         start_date_time_str = start_date_str + " 00:00:00"
         end_date_time_str = end_date_str + " 23:59:59"
+        tu_cte, tu_join, count_expr = self.true_unique_sql(
+            "m.MeetingDate BETWEEN '{0}' AND '{1}'".format(start_date_time_str, end_date_time_str),
+            program_id, division_id, org_id)
         
         # Base query structure with conditions for meetings
         sql = """
-            WITH FourWeekAttendance AS (
+            {tu_cte}WITH FourWeekAttendance AS (
                 SELECT DISTINCT
                     m.MeetingId,
                     m.OrganizationId,
@@ -1119,16 +1496,17 @@ class AttendanceReport:
                     d.ProgId,
                     p.Name as ProgramName,
                     CONVERT(date, m.MeetingDate) as MeetingDate,
-                    COALESCE(m.MaxCount, 0) as AttendCount
+                    {count_expr} as AttendCount
                 FROM Meetings m
                 JOIN OrganizationStructure os ON os.OrgId = m.OrganizationId
                 JOIN Division d ON os.DivId = d.Id
                 JOIN Program p ON p.Id = os.ProgId
+                {tu_join}
                 WHERE CONVERT(datetime, m.MeetingDate) BETWEEN '{0}' AND '{1}'
                 AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL) -- Only include meetings that actually happened
                 AND p.RptGroup IS NOT NULL AND p.RptGroup <> ''
                 AND d.ReportLine IS NOT NULL AND d.ReportLine <> ''
-        """.format(start_date_time_str, end_date_time_str)
+        """.replace("{tu_cte}", tu_cte).replace("{tu_join}", tu_join).replace("{count_expr}", count_expr).format(start_date_time_str, end_date_time_str)
         
         # Add filters based on parameters
         if org_id:
@@ -1157,10 +1535,13 @@ class AttendanceReport:
         # Format dates for SQL
         start_date_str = ReportHelper.format_date(start_date)
         end_date_str = ReportHelper.format_date(end_date)
+        tu_cte, tu_join, count_expr = self.true_unique_sql(
+            "m.MeetingDate >= '{0}' AND m.MeetingDate < DATEADD(DAY, 1, '{1}')".format(start_date_str, end_date_str),
+            program_id, division_id, org_id)
         
         # Base query structure with conditions for meetings
         sql = """
-            WITH YTDAttendance AS (
+            {tu_cte}WITH YTDAttendance AS (
                 SELECT DISTINCT
                     m.MeetingId,
                     m.OrganizationId,
@@ -1168,16 +1549,17 @@ class AttendanceReport:
                     d.ProgId,
                     p.Name as ProgramName,
                     CONVERT(date, m.MeetingDate) as MeetingDate,
-                    COALESCE(m.MaxCount, 0) as AttendCount
+                    {count_expr} as AttendCount
                 FROM Meetings m
                 JOIN OrganizationStructure os ON os.OrgId = m.OrganizationId
                 JOIN Division d ON os.DivId = d.Id
                 JOIN Program p ON p.Id = os.ProgId
+                {tu_join}
                 WHERE CONVERT(date, m.MeetingDate) BETWEEN '{}' AND '{}'
                 AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL) -- Only include meetings that actually happened
                 AND p.RptGroup IS NOT NULL AND p.RptGroup <> ''
                 AND d.ReportLine IS NOT NULL AND d.ReportLine <> ''
-        """.format(start_date_str, end_date_str)
+        """.replace("{tu_cte}", tu_cte).replace("{tu_join}", tu_join).replace("{count_expr}", count_expr).format(start_date_str, end_date_str)
         
         # Add filters based on parameters
         if org_id:
@@ -2090,25 +2472,23 @@ class AttendanceReport:
                 <td style="padding-left: {}em">{}</td>
         """.format(indent, org.OrganizationName)
         
-        # Add attendance data for each year if showing current week column
+        # The same leading cells as the division and program rows, so every column lines up
+        # (12/15/2026: class rows had no Enrolled cell and printed last year twice, so their
+        # numbers slid under the wrong headings).
+        if SHOW_ENROLLMENT_COLUMN:
+            row_html += "<td>{}</td>".format(
+                ReportHelper.format_number(self.get_org_enrollment_counts().get(int(org.OrganizationId), 0))
+            )
+
         if SHOW_CURRENT_WEEK_COLUMN:
-            for i in range(YEARS_TO_DISPLAY):
-                year = self.current_year - i
-                if year in years_data:
-                    row_html += "<td>{}</td>".format(
-                        ReportHelper.format_number(years_data[year]['total'])
-                    )
-                else:
-                    row_html += "<td>0</td>"
-                    
+            current_year_value = years_data[self.current_year]['total'] if self.current_year in years_data else 0
+            row_html += "<td>{}</td>".format(ReportHelper.format_number(current_year_value))
+
         if SHOW_PREVIOUS_YEAR_COLUMN:
-            prev_year = self.current_year - 1
-            if prev_year in years_data:
-                row_html += "<td>{}</td>".format(
-                    ReportHelper.format_number(years_data[prev_year]['total'])
-                )
-            else:
-                row_html += "<td>0</td>"
+            for i in range(1, YEARS_TO_DISPLAY):
+                year = self.current_year - i
+                value = years_data[year]['total'] if year in years_data else 0
+                row_html += "<td>{}</td>".format(ReportHelper.format_number(value))
         
         # Get the division and program to determine service times
         division = q.QuerySqlTop1("SELECT ProgId FROM Division WHERE Id = {}".format(org.DivisionId))
@@ -2480,6 +2860,50 @@ class AttendanceReport:
             extended_checked                      # {16:}
         )
         
+    def get_true_unique_division_ids(self):
+        """Resolve TRUE_UNIQUE_DIVISIONS (names or IDs) to division IDs in the enrollment programs."""
+        if hasattr(self, '_true_unique_division_ids'):
+            return self._true_unique_division_ids
+        ids = set()
+        names = []
+        for item in (TRUE_UNIQUE_DIVISIONS or []):
+            if isinstance(item, int):
+                ids.add(item)
+            elif str(item).strip():
+                names.append(str(item).strip().lower().replace("'", "''"))
+        if names:
+            programs = ENROLLMENT_ANALYSIS_PROGRAMS or [ENROLLMENT_RATIO_PROGRAM]
+            program_list = ",".join("'" + str(n).replace("'", "''") + "'" for n in programs)
+            name_list = ",".join("'" + n + "'" for n in names)
+            try:
+                for row in q.QuerySql('''
+                    SELECT d.Id
+                    FROM Division d
+                    JOIN Program p ON p.Id = d.ProgId
+                    WHERE p.Name IN ({0})
+                    AND LOWER(LTRIM(RTRIM(d.Name))) IN ({1})
+                '''.format(program_list, name_list)):
+                    ids.add(int(row.Id))
+            except Exception as e:
+                print "<!-- Error resolving TRUE_UNIQUE_DIVISIONS: {} -->".format(str(e))
+        self._true_unique_division_ids = ids
+        return ids
+
+    def get_division_unique_attendance(self, division_id, start_date, end_date):
+        """Distinct people present in a division's meetings, same window as get_week_attendance_sql."""
+        sql = '''
+            SELECT COUNT(DISTINCT a.PeopleId) AS UniquePeople
+            FROM Attend a
+            JOIN Meetings m ON m.MeetingId = a.MeetingId
+            JOIN OrganizationStructure os ON os.OrgId = m.OrganizationId
+            WHERE os.DivId = {0}
+            AND a.AttendanceFlag = 1
+            AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL)
+            AND m.MeetingDate BETWEEN '{1} 00:00:00' AND '{2} 23:59:59'
+        '''.format(int(division_id), ReportHelper.format_date(start_date), ReportHelper.format_date(end_date))
+        row = q.QuerySqlTop1(sql)
+        return int(row.UniquePeople or 0) if row else 0
+
     def get_enrollment_ratio_sql(self, program_id=None, division_id=None, org_id=None):
         """Get SQL to calculate enrollment to attendance ratio over rolling window."""
         
@@ -2502,6 +2926,36 @@ class AttendanceReport:
         
         # Get program insertion SQL
         program_insert_sql = self._build_program_insert_sql()
+
+        # Attendance per organization: sum of check-ins, or distinct people for
+        # TRUE_UNIQUE_DIVISIONS so someone at two hours counts once
+        summed_expr = "SUM(CAST(COALESCE(m.MaxCount, 0) AS FLOAT))"
+        unique_div_ids = self.get_true_unique_division_ids()
+        if unique_div_ids:
+            id_list = ",".join(str(i) for i in sorted(unique_div_ids))
+            unique_template = '''CASE WHEN ob.DivisionId IN ({ids}) THEN CAST((
+                SELECT COUNT(DISTINCT a.PeopleId)
+                FROM Attend a
+                JOIN Meetings mu ON mu.MeetingId = a.MeetingId
+                WHERE mu.OrganizationId = ob.OrganizationId
+                AND a.AttendanceFlag = 1
+                AND (mu.DidNotMeet = 0 OR mu.DidNotMeet IS NULL)
+                {window}
+            ) AS FLOAT) ELSE {summed} END'''
+            om_window = '''AND mu.MeetingDate BETWEEN
+                    DATEADD(HOUR, ob.ProgramStartHoursOffset, CAST(DATEADD(DAY, -DATEPART(WEEKDAY, @SelectedDate) + 1, @SelectedDate) AS DATETIME))
+                    AND
+                    DATEADD(HOUR, ob.ProgramEndHoursOffset, CAST(DATEADD(DAY, -DATEPART(WEEKDAY, @SelectedDate) + 1, @SelectedDate) AS DATETIME))'''
+            lsm_window = '''AND CONVERT(DATE, mu.MeetingDate) = @LastSunday
+                AND mu.MeetingDate BETWEEN
+                    DATEADD(HOUR, ob.ProgramStartHoursOffset, CAST(@LastSunday AS DATETIME))
+                    AND
+                    DATEADD(HOUR, ob.ProgramEndHoursOffset, CAST(@LastSunday AS DATETIME))'''
+            om_total_expr = unique_template.format(ids=id_list, window=om_window, summed=summed_expr)
+            lsm_total_expr = unique_template.format(ids=id_list, window=lsm_window, summed=summed_expr)
+        else:
+            om_total_expr = summed_expr
+            lsm_total_expr = summed_expr
 
         # Determine HAVING clause based on INCLUDE_ALL_ENROLLMENTS setting
         if INCLUDE_ALL_ENROLLMENTS:
@@ -2545,10 +2999,7 @@ class AttendanceReport:
         ); 
         
         -- Insert program names to include with their respective offsets
-        INSERT INTO #ProgramNames (Name, StartHoursOffset, EndHoursOffset) 
-        SELECT Name, StartHoursOffset, EndHoursOffset
-        FROM Program
-        WHERE Name = 'Connect Group Attendance'; 
+        {program_insert}
         
         -- Create temporary table for base organization data 
         CREATE TABLE #OrganizationBase (
@@ -2624,8 +3075,8 @@ class AttendanceReport:
             ob.ProgramId,
             ob.DivisionName,
             ob.DivisionId,
-            SUM(CAST(COALESCE(m.MaxCount, 0) AS FLOAT)) AS TotalAttendance,
-            SUM(CAST(COALESCE(m.MaxCount, 0) AS FLOAT)) AS AvgAttendance -- Changed to SUM since we are only looking at a single day
+            {om_total_expr} AS TotalAttendance,
+            {om_total_expr} AS AvgAttendance -- Changed to SUM since we are only looking at a single day
         FROM #OrganizationBase ob
         LEFT JOIN Meetings m ON m.OrganizationId = ob.OrganizationId
             AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL)
@@ -2641,7 +3092,9 @@ class AttendanceReport:
             ob.ProgramName,
             ob.ProgramId,
             ob.DivisionName,
-            ob.DivisionId
+            ob.DivisionId,
+            ob.ProgramStartHoursOffset,
+            ob.ProgramEndHoursOffset
         {having_clause_meetings}; 
         
         -- Create temporary table for last Sunday meetings 
@@ -2666,7 +3119,7 @@ class AttendanceReport:
             ob.ProgramId,
             ob.DivisionName,
             ob.DivisionId,
-            SUM(CAST(COALESCE(m.MaxCount, 0) AS FLOAT)) AS LastSundayAttendance
+            {lsm_total_expr} AS LastSundayAttendance
         FROM #OrganizationBase ob
         LEFT JOIN Meetings m ON m.OrganizationId = ob.OrganizationId
             AND (m.DidNotMeet = 0 OR m.DidNotMeet IS NULL)
@@ -2684,7 +3137,9 @@ class AttendanceReport:
             ob.ProgramName,
             ob.ProgramId,
             ob.DivisionName,
-            ob.DivisionId
+            ob.DivisionId,
+            ob.ProgramStartHoursOffset,
+            ob.ProgramEndHoursOffset
         {having_clause_last_sunday}; 
         
         -- Create temporary table for organization ratios 
@@ -3984,7 +4439,9 @@ class AttendanceReport:
             program_id_filter=program_id_filter,
             program_insert=program_insert_sql,
             having_clause_meetings=having_clause_meetings,
-            having_clause_last_sunday=having_clause_last_sunday
+            having_clause_last_sunday=having_clause_last_sunday,
+            om_total_expr=om_total_expr,
+            lsm_total_expr=lsm_total_expr
         )
         
         return sql
@@ -4034,21 +4491,13 @@ class AttendanceReport:
         return enrollment_data
     
     def _build_program_insert_sql(self):
-        """Build the SQL to insert program names into the #ProgramNames table."""
-        # Check if the ENROLLMENT_ANALYSIS_PROGRAMS constant is defined and has values
-        if not hasattr(self, 'ENROLLMENT_ANALYSIS_PROGRAMS') or not self.ENROLLMENT_ANALYSIS_PROGRAMS:
-            return "INSERT INTO #ProgramNames (Name) VALUES ('Connect Group Attendance');"
-        
-        # Build INSERT statements for all configured programs
-        insert_statements = []
-        for program_name in self.ENROLLMENT_ANALYSIS_PROGRAMS:
-            # Escape single quotes for SQL
-            safe_name = program_name.replace("'", "''")
-            insert_statements.append("INSERT INTO #ProgramNames (Name) VALUES ('{}');".format(safe_name))
-        
-        # If no statements were generated, add a default
-        if not insert_statements:
-            insert_statements.append("INSERT INTO #ProgramNames (Name) VALUES ('Connect Group Attendance');")
+        """The programs Enrollment Metrics looks at, from ENROLLMENT_ANALYSIS_PROGRAMS (or
+        ENROLLMENT_RATIO_PROGRAM), with each one's hour offsets. (12/15/2026: this was built
+        but never used; the query had 'Connect Group Attendance' written into it.)"""
+        names = [n for n in (ENROLLMENT_ANALYSIS_PROGRAMS or [ENROLLMENT_RATIO_PROGRAM]) if n]
+        safe = ", ".join("'{}'".format(n.replace("'", "''")) for n in names) or "''"
+        insert_statements = ["INSERT INTO #ProgramNames (Name, StartHoursOffset, EndHoursOffset) "
+                             "SELECT Name, StartHoursOffset, EndHoursOffset FROM Program WHERE Name IN ({});".format(safe)]
         
         # Join all statements
         return "\n".join(insert_statements)
@@ -4153,13 +4602,15 @@ class AttendanceReport:
 
                     <!-- Add explanation about enrollment count -->
                     <div style="margin-bottom: 15px; font-size: 13px; font-style: italic; color: #666; padding: 5px 10px; border-left: 3px solid #4A90E2; background-color: #f0f4f8;">
-                        <strong>Note:</strong> Enrollment numbers include {enrollment_note}.
+                        <strong>Note:</strong> Enrollment numbers include {enrollment_note}.{attendance_note}
                     </div>
 
             """.format(
                 display_style=display_style,
                 title=program_title,
-                enrollment_note="all involvements regardless of attendance" if INCLUDE_ALL_ENROLLMENTS else "only involvements that have attendance"
+                enrollment_note="all involvements regardless of attendance" if INCLUDE_ALL_ENROLLMENTS else "only involvements that have attendance",
+                attendance_note=(lambda n: "<br>Attendance: " + n + "." if n else "")(
+                    self.true_unique_note(self.get_program_id_by_name(ENROLLMENT_RATIO_PROGRAM)))
             )
             
             # Create the main metrics section - find the row where Level='Program' and DivisionName is NULL
@@ -4200,7 +4651,10 @@ class AttendanceReport:
                         actual_weekly_attendance = current_week_connect['by_program'][ENROLLMENT_RATIO_PROGRAM].get('total', 0)
             except:
                 actual_weekly_attendance = 0
-                
+
+            # TRUE_UNIQUE_DIVISIONS are already counted once per person in the program
+            # total (see true_unique_sql), so this matches Connect Group Attendance
+
             if data_source:
                 # Direct access to values from the SQL result
                 # Use TotalEnrollment when INCLUDE_ALL_ENROLLMENTS is True, otherwise use EnrollmentWithMeetings
@@ -4280,7 +4734,7 @@ class AttendanceReport:
                         </div>
                     </div>
                 """.format(
-                    title="Connect Group Attendance" if program_title == "Enrollment Analysis" else program_title,
+                    title=ENROLLMENT_RATIO_PROGRAM if program_title == "Enrollment Analysis" else program_title,
                     enrollment="{:,}".format(total_enrollment),
                     attendance="{:.1f}".format(last_sunday_attendance),
                     ratio="{:.1f}".format(attendance_ratio),
@@ -4309,7 +4763,15 @@ class AttendanceReport:
                     div_id = getattr(division_item, 'DivisionId', None)
                     
                     # Try to get actual weekly attendance for this division
-                    if div_id:
+                    is_true_unique = bool(div_id) and int(div_id) in self.get_true_unique_division_ids()
+                    if is_true_unique:
+                        try:
+                            div_attendance = float(self.get_division_unique_attendance(
+                                div_id, self.week_start_date, self.report_date))
+                        except Exception as e:
+                            print "<!-- Error getting true unique for division {}: {} -->".format(div_id, str(e))
+                            div_attendance = float(getattr(division_item, 'LastSundayAttendance', 0) or 0)
+                    elif div_id:
                         try:
                             div_week_data = self.get_week_attendance_data(
                                 self.week_start_date,
@@ -4349,7 +4811,7 @@ class AttendanceReport:
                                 <span style="color: #666;">Enrollment:</span> <strong>{enrollment}</strong>
                             </div>
                             <div style="min-width: 170px; flex: 1;">
-                                <span style="color: #666;">Attendance:</span> <strong>{attendance}</strong>
+                                <span style="color: #666;">{attendance_label}:</span> <strong>{attendance}</strong>
                             </div>
                             
                             <div style="min-width: 200px; flex: 2; display: flex; align-items: center; flex-wrap: wrap;">
@@ -4382,6 +4844,7 @@ class AttendanceReport:
                     """.format(
                         division=div_name,
                         enrollment="{:,}".format(div_enrollment),
+                        attendance_label="True Unique" if is_true_unique else "Attendance",
                         attendance="{:.1f}".format(div_attendance),
                         ratio="{:.1f}".format(div_ratio),
                         in_reach=div_needs_inreach,
@@ -5557,6 +6020,9 @@ class AttendanceReport:
             # Calculate trends for weekly actuals
             worship_weekly_trend = ReportHelper.get_trend_indicator(weekly_worship_current, weekly_worship_previous)
             connect_weekly_trend = ReportHelper.get_trend_indicator(weekly_connect_current, weekly_connect_previous)
+            connect_note = self.true_unique_note(self.get_program_id_by_name(ENROLLMENT_RATIO_PROGRAM))
+            connect_note_html = ('<div style="margin-top: 4px; font-size: 0.8em; font-style: italic; color: #777;">'
+                                 + connect_note + '</div>') if connect_note else ''
             enrollment_weekly_trend = ReportHelper.get_trend_indicator(weekly_enrollment_current, weekly_enrollment_previous)
             
             # Generate weekly actuals KPI section
@@ -5572,10 +6038,10 @@ class AttendanceReport:
                     </div>
                     
                     <div style="flex: 1; min-width: 180px; padding: 10px; background-color: #fff; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                        <div style="font-size: 0.9em; font-weight: bold; color: #666;">Connect Group Attendance</div>
+                        <div style="font-size: 0.9em; font-weight: bold; color: #666;">{}</div>
                         <div style="font-size: 1.8em; margin: 5px 0; font-weight: bold;">{}</div>
                         <div style="font-size: 0.85em; color: #888;">Last Year: {}</div>
-                        <div style="margin-top: 3px; font-size: 0.9em;">{}</div>
+                        <div style="margin-top: 3px; font-size: 0.9em;">{}</div>{}
                     </div>
                     
                     <div style="flex: 1; min-width: 180px; padding: 10px; background-color: #fff; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
@@ -5590,9 +6056,11 @@ class AttendanceReport:
                 formatted_worship_current,
                 formatted_worship_previous,
                 worship_weekly_trend,
+                ENROLLMENT_RATIO_PROGRAM.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'),
                 formatted_connect_current,
                 formatted_connect_previous,
                 connect_weekly_trend,
+                connect_note_html,
                 formatted_enrollment_current,
                 formatted_enrollment_previous,
                 enrollment_weekly_trend
@@ -5969,11 +6437,14 @@ class AttendanceReport:
         global SHOW_FYTD_COLUMNS, SHOW_FYTD_CHANGE_COLUMNS, SHOW_FYTD_AVG_COLUMN
         global SHOW_FOUR_WEEK_COMPARISON, SHOW_ENROLLMENT_COLUMN, DEFAULT_COLLAPSED
         
-        # Start row HTML
+        # Start row HTML, with a note when some divisions count each person once
+        note = self.true_unique_note(program.Id)
+        note_html = ('<div style="font-size: 0.8em; font-weight: normal; font-style: italic; color: #666;">'
+                     + note + '</div>') if note else ''
         row_html = """
             <tr style="background-color: #e9f7fd;">
-                <td><strong>{}</strong></td>
-        """.format(program.Name)
+                <td><strong>{}</strong>{}</td>
+        """.format(program.Name, note_html)
         
         # Add enrollment column - should always be included
         if SHOW_ENROLLMENT_COLUMN:
@@ -6153,16 +6624,9 @@ class AttendanceReport:
         # Add enrollment column - should always be included
         if SHOW_ENROLLMENT_COLUMN:
             try:
-                # Get division enrollment count
+                # Get division enrollment count (it already includes every class in the
+                # division; adding the classes again doubled it when DEFAULT_COLLAPSED = False)
                 enrollment_count = self.get_division_enrollment(division.Id, self.report_date)
-                
-                # Add organization counts if not using DEFAULT_COLLAPSED
-                if not DEFAULT_COLLAPSED:
-                    org_sql = self.get_organizations_sql(division.Id)
-                    orgs = q.QuerySql(org_sql)
-                    for org in orgs:
-                        if hasattr(org, 'MemberCount') and org.MemberCount:
-                            enrollment_count += org.MemberCount
                             
                 row_html += "<td>{}</td>".format(ReportHelper.format_number(enrollment_count))
             except Exception as e:
@@ -6889,7 +7353,7 @@ class AttendanceReport:
 
         # Add enrollment analysis section if any configured programs are present
         program_names = [p.Name for p in programs]
-        has_enrollment_programs = any(prog in ENROLLMENT_ANALYSIS_PROGRAMS for prog in program_names)
+        has_enrollment_programs = SHOW_ENROLLMENT_METRICS and any(prog in ENROLLMENT_ANALYSIS_PROGRAMS for prog in program_names)
 
         if has_enrollment_programs:
             enrollment_section = self.generate_enrollment_analysis_section(for_email=for_email)
@@ -6903,13 +7367,13 @@ class AttendanceReport:
             <div style="margin-top: 20px; margin-bottom: 20px; padding: 15px; background-color: #e8f4fd; border-radius: 5px; border-left: 4px solid #2196F3; text-align: center;">
                 <p style="margin: 0; font-size: 14px; color: #333;">
                     <strong>Want more details?</strong>
-                    <a href="https://myfbch.com/PyScript/TPxi_WeeklyAttendance?report_type=extended&report_date={0}"
+                    <a href="{1}?report_type=extended&report_date={0}"
                        style="color: #1976D2; text-decoration: none; font-weight: bold; margin-left: 10px;">
                         View Full Report &rarr;
                     </a>
                 </p>
             </div>
-            """.format(report_date_str)
+            """.format(report_date_str, self.report_base_url())
 
         # Get data for program totals section - only in extended mode
         if not BRIEF_MODE:
@@ -7847,7 +8311,7 @@ class AttendanceReport:
                     )
 
                 # Add enrollment analysis section if configured
-                if any(prog in ENROLLMENT_ANALYSIS_PROGRAMS for prog in [p.Name for p in programs]):
+                if SHOW_ENROLLMENT_METRICS and any(prog in ENROLLMENT_ANALYSIS_PROGRAMS for prog in [p.Name for p in programs]):
                     report_html += self.generate_enrollment_analysis_section()
 
                 # In brief mode, add a link to the full report after the enrollment section
@@ -7858,14 +8322,14 @@ class AttendanceReport:
                     <div style="margin-top: 20px; margin-bottom: 20px; padding: 15px; background-color: #e8f4fd; border-radius: 5px; border-left: 4px solid #2196F3; text-align: center;">
                         <p style="margin: 0; font-size: 14px; color: #333;">
                             <strong>Want more details?</strong>
-                            <a href="https://myfbch.com/PyScript/TPxi_WeeklyAttendance?report_type=extended&report_date={0}"
+                            <a href="{1}?report_type=extended&report_date={0}"
                                target="_blank"
                                style="color: #1976D2; text-decoration: none; font-weight: bold; margin-left: 10px;">
                                 View Full Report &rarr;
                             </a>
                         </p>
                     </div>
-                    """.format(report_date_str)
+                    """.format(report_date_str, self.report_base_url())
 
                 # Get data for program totals section - only in extended mode
                 if not BRIEF_MODE:
@@ -8030,6 +8494,10 @@ class AttendanceReport:
     
 # Create and run the report
 try:
+    # Update now (admins): save the newest version, keeping this church's settings.
+    # Its own branch below (no early exit), so nothing else runs for it.
+    _wa_update_request = getattr(model.Data, 'wa_update', '') == '1'
+
     # Handle AJAX exception management requests first
     # TouchPoint may pass form data with or without 'Data.' prefix
     ajax_action = getattr(model.Data, 'ajax_exception_action', '')
@@ -8048,7 +8516,13 @@ try:
                 except:
                     pass
     
-    if ajax_action:
+    if _wa_update_request:
+        model.Header = "application/json"
+        try:
+            print json.dumps(wa_apply_update())
+        except Exception as _wa_e:
+            print json.dumps({'success': False, 'message': 'The update stopped: %s' % _wa_e})
+    elif ajax_action:
         import json
         response = {'success': False, 'message': ''}
         
@@ -8245,6 +8719,7 @@ try:
         performance_timer.start("script_execution")
         report = AttendanceReport()
         report_html = report.generate_report()
+        print wa_update_banner()
         print report_html
         performance_timer.end("script_execution")
     
