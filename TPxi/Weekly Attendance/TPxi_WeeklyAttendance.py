@@ -31,6 +31,11 @@
 #written by: Ben Swaby
 #email: bswaby@fbchtn.org
 
+# Update Notes 12/15/2026 (2.1.1):
+# - Settings Save no longer says "Unexpected reply" when the save worked: a garbled or
+#   lost reply is checked against what was stored, and a real failure shows what
+#   TouchPoint answered.
+
 # Update Notes 12/15/2026 (2.1.0):
 # - Settings moved out of the script to a Settings page (admins, link at the top right of
 #   the report), kept in Special Content. "Bring over settings from an older copy" reads an
@@ -224,7 +229,8 @@ def wa_coerce(kind, value, default):
 
 
 def wa_load_settings():
-    """(settings, saved?) from the Special Content entry, over the defaults."""
+    """(settings, saved?, id of the last save) from the Special Content entry, over the
+    defaults."""
     out = dict((k, d) for k, d, _, _, _, _, _ in WA_SPEC)
     saved = {}
     try:
@@ -237,10 +243,11 @@ def wa_load_settings():
         for k, d, kind, _, _, _, _ in WA_SPEC:
             if k in saved:
                 out[k] = wa_coerce(kind, saved[k], d)
-    return out, bool(saved)
+    sid = saved.get('_sid', '') if isinstance(saved, dict) else ''
+    return out, bool(saved), unicode(sid or '')
 
 
-WA_SETTINGS, WA_SETTINGS_SAVED = wa_load_settings()
+WA_SETTINGS, WA_SETTINGS_SAVED, WA_SETTINGS_SID = wa_load_settings()
 globals().update(WA_SETTINGS)
 if not EMAIL_FROM_ADDRESS:
     try:
@@ -294,6 +301,9 @@ def wa_save_settings():
     out = {}
     for k, d, kind, _, _, _, _ in WA_SPEC:
         out[k] = wa_coerce(kind, sent.get(k, WA_SETTINGS.get(k, d)), d)
+    # The page's id for this save, so it can check the save landed even when the reply
+    # gets lost or garbled on the way back.
+    out['_sid'] = re.sub(r'[^A-Za-z0-9]', '', getattr(model.Data, 'wa_sid', '') or '')[:24]
     model.WriteContentText(WA_SETTINGS_CONTENT, wa_json(out), '')
     return {'success': True, 'message': 'Saved.'}
 
@@ -302,7 +312,7 @@ def wa_save_settings():
 # Admins see a note on the report when a newer Weekly Attendance is published, and
 # Update now saves it over this script, under whatever name it was saved as. Settings
 # live on the Settings page, so they are not touched.
-WEEKLY_ATTENDANCE_VERSION = '2.1.0'
+WEEKLY_ATTENDANCE_VERSION = '2.1.1'
 DC_SCRIPT_ID = 'TPxi_WeeklyAttendance'
 DC_API_BASE = 'https://scripts.displaycache.com/api/touchpoint'
 DC_API_WORKER = 'https://touchpoint-scripts.bswaby.workers.dev/api/touchpoint'
@@ -381,7 +391,9 @@ WA_TOP_JS = r"""
         x.open('POST', location.pathname.replace('/PyScript/', '/PyScriptForm/'), true);
         x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
         x.onload = function(){
-          var r; try { r = JSON.parse(x.responseText); } catch(e) { r = {success: false, message: 'Unexpected reply.'}; }
+          var r = null; try { r = JSON.parse(String(x.responseText).replace(/^\s+|\s+$/g, '')); } catch(e) {}
+          if (!r) { var mm = /\{[^{}]*"success"\s*:\s*(true|false)[^{}]*\}/.exec(String(x.responseText)); if (mm) { try { r = JSON.parse(mm[0]); } catch(e) {} } }
+          if (!r) r = {success: false, message: 'TouchPoint\u00ae did not answer clearly. Reload the page; if the version at the top right changed, the update worked.'};
           document.getElementById('waupdst').textContent = r.message || '';
           if (r.success) setTimeout(function(){ location.reload(); }, 1200); else go.disabled = false;
         };
@@ -650,22 +662,49 @@ WA_SETTINGS_JS = r"""
   }
 
   // ---- Save
+  // The reply, even with other text around it; null when there is none.
+  function reply(t){
+    try { return JSON.parse(String(t).replace(/^\s+|\s+$/g, '')); } catch(e) {}
+    var m = /\{[^{}]*"success"\s*:\s*(true|false)[^{}]*\}/.exec(String(t));
+    if (m) { try { return JSON.parse(m[0]); } catch(e) {} }
+    return null;
+  }
+  function said(ok, text){ $('wasMsg').className = 'was-msg ' + (ok ? 'was-ok' : 'was-bad'); $('wasMsg').textContent = text; }
+  function saved(text){ dirty = false; D.saved = true; said(true, text); }
+  // No readable reply: ask for the Settings page again and see whether it has this save.
+  function checkSaved(sid, why){
+    said(true, 'Checking that it saved...');
+    var g = new XMLHttpRequest();
+    g.open('GET', location.pathname.replace('/PyScriptForm/', '/PyScript/') + '?wa_settings=1&wa_check=' + sid, true);
+    g.onload = function(){
+      var m = /var D = (\{.*\});\s*\n/.exec(g.responseText || ''), d = null;
+      if (m) { try { d = JSON.parse(m[1]); } catch(e) {} }
+      if (d && d.sid === sid) { $('wasSave').disabled = false; return saved('Saved.'); }
+      $('wasSave').disabled = false;
+      said(false, 'Not saved. TouchPoint\u00ae answered with something other than the save: ' + why + ' Press Save to try again.');
+    };
+    g.onerror = function(){ $('wasSave').disabled = false; said(false, 'Could not tell whether it saved (' + why + ') Reload this page to see what is stored.'); };
+    g.send();
+  }
   function save(){
     var btn = $('wasSave'); btn.disabled = true;
-    $('wasMsg').className = 'was-msg'; $('wasMsg').textContent = 'Saving...';
+    said(true, 'Saving...');
+    var sid = (new Date().getTime()).toString(36) + Math.random().toString(36).slice(2, 8);
     var data = btoa(unescape(encodeURIComponent(JSON.stringify(vals))));
     var x = new XMLHttpRequest();
     x.open('POST', location.pathname.replace('/PyScript/', '/PyScriptForm/'), true);
     x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
     x.onload = function(){
-      var r; try { r = JSON.parse(x.responseText); } catch(e) { r = {success: false, message: 'Unexpected reply. Nothing may have been saved.'}; }
+      var r = reply(x.responseText);
+      if (!r) {
+        var bit = String(x.responseText || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/^ | $/g, '').slice(0, 160);
+        return checkSaved(sid, '(' + x.status + ') ' + (bit || 'an empty reply') + '.');
+      }
       btn.disabled = false;
-      $('wasMsg').className = 'was-msg ' + (r.success ? 'was-ok' : 'was-bad');
-      $('wasMsg').textContent = r.message || '';
-      if (r.success) { dirty = false; D.saved = true; }
+      if (r.success) saved(r.message || 'Saved.'); else said(false, r.message || 'Not saved.');
     };
-    x.onerror = function(){ btn.disabled = false; $('wasMsg').className = 'was-msg was-bad'; $('wasMsg').textContent = 'Network error. Nothing was saved.'; };
-    x.send('wa_save=1&wa_data=' + encodeURIComponent(data));
+    x.onerror = function(){ checkSaved(sid, '(the connection dropped)'); };
+    x.send('wa_save=1&wa_sid=' + sid + '&wa_data=' + encodeURIComponent(data));
   }
 
   $('wasForm').addEventListener('change', onEdit);
@@ -702,6 +741,7 @@ def wa_settings_page():
         'programs': programs,
         'divisions': divisions,
         'saved': WA_SETTINGS_SAVED,
+        'sid': WA_SETTINGS_SID,
     }
     js = WA_SETTINGS_JS.replace('__DATA__', wa_json(data).replace('<', '\\u003c'))
     return (WA_SETTINGS_CSS + """
