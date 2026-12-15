@@ -32,9 +32,11 @@
 #email: bswaby@fbchtn.org
 
 # Update Notes 12/15/2026 (2.1.0):
+# - Settings moved out of the script to a Settings page (admins, link at the top right of
+#   the report), kept in Special Content. "Bring over settings from an older copy" reads an
+#   old script's settings into the form.
 # - Updates like the other TPxi tools: admins see a note when a newer Weekly Attendance is
-#   out, and Update now installs it. Your settings at the top (USER CONFIG FIELDS to START
-#   OF CODE) are kept; a setting that is new in the update is added at its default.
+#   out, and Update now installs it. Settings are not touched.
 # - Class rows line up with their headings: they now have an Enrolled number (counted the
 #   same way as the division and program totals, so a division's classes add up to it) and
 #   show this year and last year once each. Before, the class numbers slid one column over,
@@ -96,134 +98,15 @@
 # - Added exceptions feature to track and display special Sundays (holidays, weather, etc.)
 
 #####################################################################
-#### USER CONFIG FIELDS (Modify these settings as needed)
+#### SETTINGS
 #####################################################################
-# Report Title (displayed at top of page)
-REPORT_TITLE = "Weekly at a Glance 2.0"
-
-# Year Type: "fiscal" or "calendar"
-YEAR_TYPE = "fiscal"
-
-# Custom labels for year type references (in headers and summaries)
-# These will override default "FY" and "FYTD" when YEAR_TYPE = "fiscal"
-YEAR_PREFIX_LABEL = "AY"     # Default: "FY" - Used for year labels like "FY24-25"
-YTD_PREFIX_LABEL = "AY"    # Default: "FYTD" - Used for year-to-date metrics
-
-# If YEAR_TYPE = "fiscal", set the first month and day of fiscal year
-FISCAL_YEAR_START_MONTH = 10  # October
-FISCAL_YEAR_START_DAY = 1     # 1st
-
-# Number of years to display in comparison (current year + this many previous years)
-YEARS_TO_DISPLAY = 2
-
-# Overall Summary
-WORSHIP_PROGRAM = "Worship" 
-ENROLLMENT_RATIO_PROGRAM = "Connect Group Attendance"
-
-# Include organization details when expanding divisions
-SHOW_ORGANIZATION_DETAILS = True
-
-# Include zero attendance rows for divisions
-SHOW_ZERO_ATTENDANCE = True
-
-# Default to collapsed organizations - set to TRUE
-DEFAULT_COLLAPSED = True
-
-# Report Type: "brief" or "extended"
-# Brief = shows program summary headers only (hides individual org breakouts)
-# Extended = shows program summary headers AND individual org breakouts underneath
-DEFAULT_REPORT_TYPE = "brief"
-
-# Show/hide program summary section (top section with aggregated stats)
-SHOW_PROGRAM_SUMMARY = True
-
-# Show/hide detailed program tables (the "Worship", "Online Worship", etc. sections)
-# When False (Brief): shows only Program Summary table at top
-# When True (Extended): shows Program Summary AND detailed program tables with org breakouts
-SHOW_PROGRAM_BREAKOUTS = False  # Default False for brief mode
-
-# Brief mode flag - when True, shows only Weekly Actuals and Enrollment Metrics
-# with a link to full report
-BRIEF_MODE = False
-
-# Show/hide specific columns in program tables
-SHOW_CURRENT_WEEK_COLUMN = False
-SHOW_PREVIOUS_YEAR_COLUMN = False
-SHOW_YOY_CHANGE_COLUMN = True
-SHOW_FYTD_COLUMNS = True
-SHOW_FYTD_CHANGE_COLUMNS = True
-SHOW_FYTD_AVG_COLUMN = True
-SHOW_DETAILED_ENROLLMENT = False
-SHOW_ENROLLMENT_COLUMN = True
-
-# Show 4-week attendance comparison
-SHOW_FOUR_WEEK_COMPARISON = True
-
-# Programs to exclude from Average Attendance calculations
-EXCLUDED_PROGRAMS =  ['VBS 2025 K-5', 'VBS 2025 Preschool','VBS 2025 Special Friends','VBS DAILY GRAND TOTAL']
-
-# Email settings
-EMAIL_FROM_NAME = "Attendance Reports"
-EMAIL_FROM_ADDRESS = "attendance@church.org"
-EMAIL_SUBJECT = "Weekly Attendance Report"
-# Default email recipient. One of:
-#   "self"                 the person sending it
-#   a PeopleId (number)    one person, e.g. 12345
-#   a saved search name    everyone it finds, e.g. "ConnectAttendanceEmail"
-# To send to everyone in an involvement, make a saved search in Search Builder for
-# members of that involvement (e.g. involvement 1849), save it with a name, and put
-# that name here. An email address does not work here.
-EMAIL_TO = "ConnectAttendanceEmail"
-
-# Enable or disable performance debugging (set to True to show timing information)
-DEBUG_PERFORMANCE = False
-
-#### ENROLLMENT ANALYSIS CONFIG
-# How many weeks to look back for enrollment ratio analysis 
-ENROLLMENT_RATIO_WEEKS = 12  # Default to 12 week rolling window
-PROSPECT_CONVERSION_WEEKS = 12
-
-# Show the Enrollment Metrics section (enrollment, attendance, ratio and the In-reach /
-# Good Ratio / Outreach counts by division) on the page and in the email.
-SHOW_ENROLLMENT_METRICS = True
-
-# Programs Enrollment Metrics looks at (names as spelled in TouchPoint). An empty list
-# also hides the section.
-ENROLLMENT_ANALYSIS_PROGRAMS = ['Connect Group Attendance']
-
-# Member type ID for prospects
-PROSPECT_MEMBER_TYPE_ID = 311
-
-# Enrollment ratio thresholds
-ENROLLMENT_RATIO_THRESHOLDS = {
-    'needs_inreach': 39,    # 0-44% needs in-reach
-    'good_ratio': 59,       # 45-55% is good
-    # Above 55% needs outreach
-}
-
-# Include all enrollments in metrics regardless of attendance data
-# Set to True to count ALL enrolled members (true enrollment count)
-# Set to False to only count members who had attendance during the period (legacy behavior)
-INCLUDE_ALL_ENROLLMENTS = True
-
-# Divisions in Enrollment Metrics that count each person once ("True Unique")
-# instead of adding up every check-in. Use it where people attend more than one
-# hour in the same week, like Preschool, so they are not counted twice.
-# List division names (as spelled in TouchPoint, case does not matter) or
-# division IDs. Only divisions in ENROLLMENT_ANALYSIS_PROGRAMS are matched.
-# Applies to every attendance number in the report (this week, last year, 4 week,
-# YTD), counting each person once per day, so totals match Enrollment Metrics.
-# Empty list turns it off.
-TRUE_UNIQUE_DIVISIONS = ['Preschool']
-
-# Exceptions Configuration
-# Name of the TextContent that stores exception dates
-EXCEPTIONS_CONTENT_NAME = "WeeklyAttendance_Exceptions"
-# Enable/disable showing exceptions in the report
-SHOW_EXCEPTIONS = True
-# Set to True to require Admin role for managing (adding/deleting) exceptions
-# Non-admins will still be able to VIEW exceptions if SHOW_EXCEPTIONS is True
-REQUIRE_ADMIN_FOR_EXCEPTION_MANAGEMENT = True
+# Settings are on the report's Settings page (admins: the Settings link at the top right
+# of the report), not in this script. They are kept in Special Content as
+# TPxi_WeeklyAttendance_Settings, so updating the script never changes them.
+#
+# Coming from an older copy with its settings written here? Copy your old script before
+# you paste this one in. Then open Settings > "Bring over settings from an older copy",
+# paste it, press Fill in, check the form and press Save.
 
 #####################################################################
 #### START OF CODE - No configuration should be needed beyond this point
@@ -235,23 +118,194 @@ import traceback
 import time
 import json
 
+# ---- Settings (Dec 2026): on the report's Settings page, not in this script -----------
+# Admins set everything on the Settings page (Weekly Attendance > Settings). It is kept
+# as one Special Content text entry, so an update (which replaces this whole script)
+# never touches it. Loaded here, before any class is defined, because a few functions
+# take a setting as a default argument.
+WA_SETTINGS_CONTENT = 'TPxi_WeeklyAttendance_Settings'
+
+# (key, default, kind, section, simple, label, help)
+#   kinds: text, bool, int:<lo>:<hi>, month, choice:<a>|<b>, program, programs, divisions, thresholds
+WA_SPEC = [
+    ('EMAIL_TO', 'self', 'text', 'Email', True, 'Who gets the email',
+     '"self" (whoever sends it), a PeopleId (one person), or the name of a saved search (everyone it finds). '
+     'To send it to an involvement, save a Search Builder search for its members and put the search name here.'),
+    ('EMAIL_FROM_NAME', 'Attendance Reports', 'text', 'Email', True, 'From name', ''),
+    ('EMAIL_FROM_ADDRESS', '', 'text', 'Email', True, 'From address', 'Blank uses your TouchPoint admin email.'),
+    ('EMAIL_SUBJECT', 'Weekly Attendance Report', 'text', 'Email', True, 'Subject', 'The report date is added after it.'),
+    ('WORSHIP_PROGRAM', 'Worship', 'program', 'Programs', True, 'Worship program', 'Its total is the Worship number at the top.'),
+    ('ENROLLMENT_RATIO_PROGRAM', 'Connect Group Attendance', 'program', 'Programs', True, 'Small group / Sunday school program',
+     'The second number at the top, and the attendance in the enrollment ratio.'),
+    ('SHOW_ENROLLMENT_METRICS', True, 'bool', 'Programs', True, 'Show Enrollment Metrics',
+     'Enrollment, attendance and the ratio for each division, with In-reach / Good / Outreach counts.'),
+    ('ENROLLMENT_ANALYSIS_PROGRAMS', ['Connect Group Attendance'], 'programs', 'Programs', True, 'Programs in Enrollment Metrics', ''),
+    ('TRUE_UNIQUE_DIVISIONS', ['Preschool'], 'divisions', 'Programs', False, 'Count each person once a day in these divisions',
+     'For divisions where people attend more than one hour, like Preschool, so they are not counted twice. '
+     'The list shows the divisions in the programs above.'),
+    ('REPORT_TITLE', 'Weekly Attendance', 'text', 'Report', False, 'Report title', ''),
+    ('DEFAULT_REPORT_TYPE', 'brief', 'choice:brief|extended', 'Report', False, 'Opens as',
+     'Brief: the summary and Enrollment Metrics. Extended: every program table too.'),
+    ('SHOW_PROGRAM_SUMMARY', True, 'bool', 'Report', False, 'Show the program summary', ''),
+    ('SHOW_ORGANIZATION_DETAILS', True, 'bool', 'Report', False, 'Show each class under its division', ''),
+    ('DEFAULT_COLLAPSED', True, 'bool', 'Report', False, 'Classes start folded', ''),
+    ('SHOW_ZERO_ATTENDANCE', True, 'bool', 'Report', False, 'Show classes with no attendance this week', ''),
+    ('EXCLUDED_PROGRAMS', [], 'programs', 'Report', False, 'Leave these programs out', 'Like a VBS program you do not want in the weekly totals.'),
+    ('SHOW_ENROLLMENT_COLUMN', True, 'bool', 'Columns', False, 'Enrolled', ''),
+    ('SHOW_CURRENT_WEEK_COLUMN', False, 'bool', 'Columns', False, 'This week', ''),
+    ('SHOW_PREVIOUS_YEAR_COLUMN', False, 'bool', 'Columns', False, 'Same week in earlier years', ''),
+    ('SHOW_YOY_CHANGE_COLUMN', True, 'bool', 'Columns', False, 'Change from last year', ''),
+    ('SHOW_FOUR_WEEK_COMPARISON', True, 'bool', 'Columns', False, 'Last 4 weeks vs last year\'s 4 weeks', ''),
+    ('SHOW_FYTD_COLUMNS', True, 'bool', 'Columns', False, 'Year to date', ''),
+    ('SHOW_FYTD_CHANGE_COLUMNS', True, 'bool', 'Columns', False, 'Year to date change', ''),
+    ('SHOW_FYTD_AVG_COLUMN', True, 'bool', 'Columns', False, 'Year to date weekly average', ''),
+    ('SHOW_DETAILED_ENROLLMENT', False, 'bool', 'Enrollment Metrics', False, 'Show each class in Enrollment Metrics', ''),
+    ('YEAR_TYPE', 'fiscal', 'choice:fiscal|calendar', 'Year', False, 'Year', 'Fiscal starts on the month and day below; calendar starts January 1.'),
+    ('FISCAL_YEAR_START_MONTH', 10, 'month', 'Year', False, 'Fiscal year starts (month)', ''),
+    ('FISCAL_YEAR_START_DAY', 1, 'int:1:31', 'Year', False, 'Fiscal year starts (day)', ''),
+    ('YEAR_PREFIX_LABEL', 'FY', 'text', 'Year', False, 'Year label', 'Shown like "FY 26-27".'),
+    ('YTD_PREFIX_LABEL', 'FYTD', 'text', 'Year', False, 'Year to date label', ''),
+    ('YEARS_TO_DISPLAY', 2, 'int:2:5', 'Year', False, 'Years to compare', ''),
+    ('ENROLLMENT_RATIO_WEEKS', 12, 'int:1:52', 'Enrollment Metrics', False, 'Weeks in the ratio', ''),
+    ('INCLUDE_ALL_ENROLLMENTS', True, 'bool', 'Enrollment Metrics', False, 'Count every class, even ones with no attendance', ''),
+    ('ENROLLMENT_RATIO_THRESHOLDS', {'needs_inreach': 39, 'good_ratio': 59}, 'thresholds', 'Enrollment Metrics', False, 'Ratio bands',
+     'Up to the first % needs in-reach; up to the second is a good ratio; above it needs outreach.'),
+    ('PROSPECT_MEMBER_TYPE_ID', 311, 'int:0:99999', 'Enrollment Metrics', False, 'Prospect member type id', ''),
+    ('PROSPECT_CONVERSION_WEEKS', 12, 'int:1:104', 'Enrollment Metrics', False, 'Prospect conversion weeks', ''),
+    ('SHOW_EXCEPTIONS', True, 'bool', 'Exceptions', False, 'Show exception dates',
+     'Sundays marked as unusual (a holiday, bad weather), so a low week is explained.'),
+    ('REQUIRE_ADMIN_FOR_EXCEPTION_MANAGEMENT', True, 'bool', 'Exceptions', False, 'Only admins can add or remove exceptions', ''),
+]
+WA_SECTIONS = ['Email', 'Programs', 'Report', 'Columns', 'Year', 'Enrollment Metrics', 'Exceptions']
+
+# Worked out on each run, not settings.
+BRIEF_MODE = False
+SHOW_PROGRAM_BREAKOUTS = False
+DEBUG_PERFORMANCE = False
+EXCEPTIONS_CONTENT_NAME = "WeeklyAttendance_Exceptions"
+
+
+def wa_coerce(kind, value, default):
+    """A saved or sent value as the kind it must be; the default when it can't be."""
+    try:
+        if kind == 'bool':
+            return value is True or unicode(value).lower() in ('true', '1', 'yes', 'on')
+        if kind == 'month':
+            return max(1, min(12, int(float(value))))
+        if kind.startswith('int'):
+            parts = kind.split(':')
+            n = int(float(value))
+            if len(parts) == 3:
+                n = max(int(parts[1]), min(int(parts[2]), n))
+            return n
+        if kind.startswith('choice'):
+            v = unicode(value)
+            return v if v in kind.split(':', 1)[1].split('|') else default
+        if kind in ('programs', 'divisions'):
+            if not isinstance(value, (list, tuple)):
+                value = unicode(value).replace('\n', ',').split(',')
+            out = []
+            for x in value:
+                if isinstance(x, bool):
+                    continue
+                if kind == 'divisions' and (isinstance(x, (int, long, float)) or unicode(x).strip().isdigit()):
+                    out.append(int(float(x)))       # a division id
+                elif unicode(x).strip():
+                    out.append(unicode(x).strip()[:200])
+            return out[:200]
+        if kind == 'thresholds':
+            a = int(float(value['needs_inreach'])); b = int(float(value['good_ratio']))
+            a = max(0, min(100, a)); b = max(a, min(100, b))
+            return {'needs_inreach': a, 'good_ratio': b}
+        v = unicode(value if value is not None else '').strip()
+        return v[:300]
+    except Exception:
+        return default
+
+
+def wa_load_settings():
+    """(settings, saved?) from the Special Content entry, over the defaults."""
+    out = dict((k, d) for k, d, _, _, _, _, _ in WA_SPEC)
+    saved = {}
+    try:
+        text = model.TextContent(WA_SETTINGS_CONTENT) or ''
+        if text.strip():
+            saved = json.loads(text)
+    except Exception:
+        saved = {}
+    if isinstance(saved, dict):
+        for k, d, kind, _, _, _, _ in WA_SPEC:
+            if k in saved:
+                out[k] = wa_coerce(kind, saved[k], d)
+    return out, bool(saved)
+
+
+WA_SETTINGS, WA_SETTINGS_SAVED = wa_load_settings()
+globals().update(WA_SETTINGS)
+if not EMAIL_FROM_ADDRESS:
+    try:
+        EMAIL_FROM_ADDRESS = model.Setting('AdminMail', '') or ''
+    except Exception:
+        EMAIL_FROM_ADDRESS = ''
+
+
+# JSON that survives any name (IronPython's json.dumps breaks on accented letters).
+def _wa_json_str(s):
+    if not isinstance(s, basestring):
+        s = unicode(s)
+    parts = ['"']
+    for ch in s:
+        c = ord(ch)
+        if c == 0x22: parts.append('\\"')
+        elif c == 0x5C: parts.append('\\\\')
+        elif c == 0x0A: parts.append('\\n')
+        elif c == 0x0D: parts.append('\\r')
+        elif c == 0x09: parts.append('\\t')
+        elif c < 0x20 or c >= 0x7F: parts.append('\\u%04x' % c)
+        else: parts.append(chr(c))
+    parts.append('"')
+    return ''.join(parts)
+
+
+def wa_json(obj):
+    if obj is None: return 'null'
+    if obj is True: return 'true'
+    if obj is False: return 'false'
+    if isinstance(obj, (int, long)): return str(obj)
+    if isinstance(obj, float): return repr(obj)
+    if isinstance(obj, basestring): return _wa_json_str(obj)
+    if isinstance(obj, dict):
+        return '{' + ','.join(_wa_json_str(unicode(k)) + ':' + wa_json(v) for k, v in obj.items()) + '}'
+    if isinstance(obj, (list, tuple)):
+        return '[' + ','.join(wa_json(x) for x in obj) + ']'
+    return _wa_json_str(unicode(obj))
+
+
+def wa_save_settings():
+    """Admin only. Saves the Settings page (sent as base64 JSON)."""
+    if not model.UserIsInRole('Admin'):
+        return {'success': False, 'message': 'Only a TouchPoint admin can change these settings.'}
+    import base64
+    try:
+        raw = base64.b64decode(getattr(model.Data, 'wa_data', '') or '')
+        sent = json.loads(raw.decode('utf-8'))
+    except Exception:
+        return {'success': False, 'message': 'The settings did not arrive in one piece. Try again.'}
+    out = {}
+    for k, d, kind, _, _, _, _ in WA_SPEC:
+        out[k] = wa_coerce(kind, sent.get(k, WA_SETTINGS.get(k, d)), d)
+    model.WriteContentText(WA_SETTINGS_CONTENT, wa_json(out), '')
+    return {'success': True, 'message': 'Saved.'}
+
+
 # ---- Updates (Dec 2026, like TPxi Texting) ------------------------------------------
 # Admins see a note on the report when a newer Weekly Attendance is published, and
-# Update now saves it over this script, under whatever name it was saved as. The
-# settings above (between USER CONFIG FIELDS and START OF CODE) are THIS church's, so
-# an update keeps them as they are and only adds any setting that is new, with its
-# default. Everything from START OF CODE down comes from the new version.
+# Update now saves it over this script, under whatever name it was saved as. Settings
+# live on the Settings page, so they are not touched.
 WEEKLY_ATTENDANCE_VERSION = '2.1.0'
 DC_SCRIPT_ID = 'TPxi_WeeklyAttendance'
 DC_API_BASE = 'https://scripts.displaycache.com/api/touchpoint'
 DC_API_WORKER = 'https://touchpoint-scripts.bswaby.workers.dev/api/touchpoint'
-
-# Settings added after a church's copy was made: their defaults, in case an older
-# settings section is kept without them.
-try:
-    SHOW_ENROLLMENT_METRICS
-except NameError:
-    SHOW_ENROLLMENT_METRICS = True
 
 
 def wa_dc_headers():
@@ -275,48 +329,9 @@ def wa_dc_headers():
     return h
 
 
-_WA_SET_START = re.compile(r'^#### USER CONFIG FIELDS.*$', re.M)
-_WA_SET_END = re.compile(r'^#### START OF CODE.*$', re.M)
-_WA_SET_NAME = re.compile(r'^([A-Z][A-Z0-9_]*)\s*=', re.M)
-
-
-def wa_merge_settings(current, new):
-    """(script, [new setting names]): the new version with this church's settings
-    section kept, plus any setting the new version adds (with its comment and default).
-    None when either copy has lost its USER CONFIG FIELDS / START OF CODE headings."""
-    cs, ce = _WA_SET_START.search(current), _WA_SET_END.search(current)
-    ns, ne = _WA_SET_START.search(new), _WA_SET_END.search(new)
-    if not (cs and ce and ns and ne) or ce.start() < cs.end() or ne.start() < ns.end():
-        return None, []
-    mine = current[cs.end():ce.start()]
-    theirs = new[ns.end():ne.start()]
-    have = set(_WA_SET_NAME.findall(mine))
-    lines = theirs.split('\n')
-    added, extra = [], []
-    for i, line in enumerate(lines):
-        m = _WA_SET_NAME.match(line)
-        if not m or m.group(1) in have:
-            continue
-        k = i
-        while k > 0 and lines[k - 1].startswith('#') and not lines[k - 1].startswith('####'):
-            k -= 1                       # its comment lines above
-        j = i + 1
-        while j < len(lines) and lines[j][:1] in (' ', '\t', ')', ']', '}'):
-            j += 1                       # a value over several lines
-        added.append(m.group(1))
-        extra.append('\n'.join(lines[k:j]))
-    if extra:
-        note = '\n# Added by an update (Weekly Attendance %s): new settings, at their defaults.\n' % WEEKLY_ATTENDANCE_VERSION
-        cut = mine.rfind('\n#####')
-        if cut < 0:
-            cut = len(mine)
-        mine = mine[:cut] + '\n' + note + '\n\n'.join(extra) + '\n' + mine[cut:]
-    return new[:ns.end()] + mine + new[ne.start():], added
-
-
 def wa_apply_update():
     """Admin only. Saves the newest Weekly Attendance over this script (under the name it
-    was saved as), keeping this church's settings section."""
+    was saved as). Settings are on the Settings page, so they stay as they are."""
     if not model.UserIsInRole('Admin'):
         return {'success': False, 'message': 'Only a TouchPoint admin can update this report.'}
     name = re.sub(r'[^\w.\- ]', '', getattr(model.Data, 'script_name', '') or '') or DC_SCRIPT_ID
@@ -329,33 +344,14 @@ def wa_apply_update():
     # another tool would break the report for everyone.
     if len(code) < 50000 or 'WEEKLY_ATTENDANCE_VERSION' not in code or 'class AttendanceReport' not in code:
         return {'success': False, 'message': 'The download did not look like Weekly Attendance, so nothing was changed.'}
-    current = unicode(model.PythonContent(name) or '').replace('\r', '')
-    if not current:
-        return {'success': False, 'message': 'Could not read %s to keep its settings, so nothing was changed.' % name}
-    merged, added = wa_merge_settings(current, code)
-    if merged is None:
-        return {'success': False, 'message': 'The settings section (USER CONFIG FIELDS to START OF CODE) was not found, so nothing was changed.'}
     m = re.search(r"WEEKLY_ATTENDANCE_VERSION = '([\d.]+)'", code)
-    model.WriteContentPython(name, merged)
-    msg = 'Updated %s. Your settings were kept.' % name
-    if added:
-        msg += ' New settings added at their defaults: %s.' % ', '.join(added)
-    return {'success': True, 'version': m.group(1) if m else '', 'message': msg + ' Reloading.'}
+    model.WriteContentPython(name, code)
+    return {'success': True, 'version': m.group(1) if m else '', 'message': 'Updated %s. Your settings stay as they are. Reloading.' % name}
 
 
-def wa_update_banner():
-    """For admins: a note when a newer Weekly Attendance is published (checked in the
-    browser), with Update now."""
-    try:
-        if not model.UserIsInRole('Admin'):
-            return ''
-    except Exception:
-        return ''
-    return """
-<div id="waUpdate" style="display:none;margin:0 0 12px;padding:10px 14px;background:#fff8e1;border:1px solid #f0c36d;border-radius:6px;font-size:14px;"></div>
-<script>
+WA_TOP_JS = r"""
 (function(){
-  var ID = %s, MINE = %s, API = %s;
+  var ID = __ID__, MINE = __MINE__, API = __API__;
   function newer(pub, mine){
     var a = String(pub || '').split('.'), b = String(mine || '').split('.');
     for (var i = 0; i < Math.max(a.length, b.length); i++){
@@ -364,7 +360,7 @@ def wa_update_banner():
     }
     return false;
   }
-  function scriptName(){ var m = location.pathname.match(/\\/PyScript(?:Form)?\\/([^\\/?#]+)/); return m ? decodeURIComponent(m[1]) : ID; }
+  function scriptName(){ var m = location.pathname.match(/\/PyScript(?:Form)?\/([^\/?#]+)/); return m ? decodeURIComponent(m[1]) : ID; }
   var skip = ''; try { skip = sessionStorage.getItem('waupdate.later') || ''; } catch(e) {}
   var vx = new XMLHttpRequest();
   vx.open('GET', API + '/script-versions?s=' + encodeURIComponent(ID) + '&v=' + encodeURIComponent(MINE), true); vx.timeout = 5000;
@@ -374,7 +370,7 @@ def wa_update_banner():
       if (!latest || !newer(latest, MINE) || skip == latest) return;
       var b = document.getElementById('waUpdate');
       b.innerHTML = '<b>A newer Weekly Attendance is out.</b> You have ' + MINE + ', the newest is ' + latest
-        + '. Your settings at the top of the script stay as they are. '
+        + '. Your settings stay as they are. '
         + '<button type="button" id="waupdgo">Update now</button> <button type="button" id="waupdlater">Later</button> <span id="waupdst"></span>';
       b.style.display = '';
       document.getElementById('waupdlater').onclick = function(){ try { sessionStorage.setItem('waupdate.later', latest); } catch(e) {} b.style.display = 'none'; };
@@ -396,7 +392,336 @@ def wa_update_banner():
   };
   vx.send();
 })();
-</script>""" % (json.dumps(DC_SCRIPT_ID), json.dumps(WEEKLY_ATTENDANCE_VERSION), json.dumps(DC_API_BASE))
+"""
+
+
+def wa_admin_bar():
+    """For admins, above the report: Settings, a not-set-up-yet note, and the update note."""
+    try:
+        if not model.UserIsInRole('Admin'):
+            return ''
+    except Exception:
+        return ''
+    note = '' if WA_SETTINGS_SAVED else (
+        '<div style="margin:0 0 10px;padding:10px 14px;background:#e8f4fd;border:1px solid #9cc7ee;border-radius:6px;font-size:14px;">'
+        '<b>Weekly Attendance is not set up yet.</b> It is using its starting settings. '
+        '<a href="?wa_settings=1">Open Settings</a> to pick your programs and who gets the email.</div>')
+    js = WA_TOP_JS.replace('__ID__', wa_json(DC_SCRIPT_ID)).replace('__MINE__', wa_json(WEEKLY_ATTENDANCE_VERSION)).replace('__API__', wa_json(DC_API_BASE))
+    return (note + '<div style="text-align:right;margin:0 0 8px;font-size:13px;">'
+            '<a href="?wa_settings=1">&#9881; Settings</a> &middot; Weekly Attendance ' + WEEKLY_ATTENDANCE_VERSION + '</div>'
+            '<div id="waUpdate" style="display:none;margin:0 0 12px;padding:10px 14px;background:#fff8e1;border:1px solid #f0c36d;border-radius:6px;font-size:14px;"></div>'
+            '<script>' + js + '</script>')
+
+
+# ---- The Settings page (admins) --------------------------------------------------------
+# The page gets the settings list, the values and TouchPoint's programs and divisions as
+# data, and draws the form in the browser. Save posts them back (wa_save).
+WA_SETTINGS_CSS = """
+<style>
+#waSet{max-width:760px;margin:0 auto 40px;font-size:15px;color:#1f2a37}
+#waSet *{box-sizing:border-box}
+#waSet h2{font-size:22px;margin:4px 0 4px}
+#waSet .was-top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:0 0 14px}
+#waSet .was-sub{color:#5b6675;font-size:14px;margin:0 0 14px;max-width:62ch}
+#waSet .was-mode{display:flex;align-items:center;gap:8px;font-size:14px;color:#3d4756;cursor:pointer}
+#waSet fieldset{border:1px solid #d7dde5;border-radius:8px;padding:12px 16px 4px;margin:0 0 14px;background:#fff}
+#waSet legend{font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#3b5b85;padding:0 6px;width:auto;border:0;margin:0}
+#waSet .was-field{margin:0 0 14px}
+#waSet .was-lbl{display:block;font-weight:600;margin:0 0 4px;font-size:14px}
+#waSet .was-check{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:14px;cursor:pointer;margin:0}
+#waSet .was-check input{margin-top:3px}
+#waSet .was-in{width:100%;max-width:420px;padding:6px 9px;border:1px solid #b9c3cf;border-radius:6px;font-size:14px;background:#fff}
+#waSet .was-num{max-width:110px}
+#waSet .was-help{color:#5b6675;font-size:13px;margin:4px 0 0;max-width:62ch}
+#waSet .was-list{max-height:220px;overflow:auto;border:1px solid #d7dde5;border-radius:6px;padding:6px 10px;max-width:460px;background:#fbfcfd}
+#waSet .was-list label{display:flex;gap:8px;align-items:center;font-weight:400;font-size:14px;margin:2px 0;cursor:pointer}
+#waSet .was-missing{color:#a23b2a;font-size:12px}
+#waSet .was-pair{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:14px}
+#waSet .was-bar{position:sticky;bottom:0;background:#f4f6f9;border-top:1px solid #d7dde5;padding:10px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#waSet .was-btn{background:#2f5d95;color:#fff;border:0;border-radius:6px;padding:8px 18px;font-size:15px;font-weight:600;cursor:pointer}
+#waSet .was-btn[disabled]{opacity:.6;cursor:default}
+#waSet .was-btn2{background:#fff;color:#2f5d95;border:1px solid #2f5d95;border-radius:6px;padding:6px 14px;font-size:14px;cursor:pointer}
+#waSet .was-msg{font-size:14px}
+#waSet .was-ok{color:#1d6b3a}
+#waSet .was-bad{color:#a23b2a}
+#waSet details{border:1px dashed #9db3cf;border-radius:8px;padding:10px 14px;margin:0 0 16px;background:#f6f9fd}
+#waSet summary{font-weight:700;cursor:pointer}
+#waSet textarea{width:100%;min-height:140px;font:12px/1.4 Menlo,Consolas,monospace;border:1px solid #b9c3cf;border-radius:6px;padding:8px;margin:8px 0}
+</style>"""
+
+WA_SETTINGS_JS = r"""
+(function(){
+  var D = __DATA__;
+  var vals = {}, k;
+  for (k in D.values) vals[k] = D.values[k];
+  var adv = false; try { adv = localStorage.getItem('waSettings.advanced') === '1'; } catch(e) {}
+  var dirty = false;
+  // A setting only matters when another one is set a certain way.
+  var WHEN = { FISCAL_YEAR_START_MONTH: ['YEAR_TYPE', 'fiscal'], FISCAL_YEAR_START_DAY: ['YEAR_TYPE', 'fiscal'],
+               ENROLLMENT_ANALYSIS_PROGRAMS: ['SHOW_ENROLLMENT_METRICS', true], DEFAULT_COLLAPSED: ['SHOW_ORGANIZATION_DETAILS', true] };
+  var SEC_WHEN = { 'Enrollment Metrics': ['SHOW_ENROLLMENT_METRICS', true] };
+  var CHOICES = { brief: 'Brief', extended: 'Extended', fiscal: 'Fiscal year', calendar: 'Calendar year' };
+  var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var KIND = {}; D.spec.forEach(function(f){ KIND[f[0]] = f[1]; });
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function lower(s){ return String(s).replace(/^\s+|\s+$/g, '').toLowerCase(); }
+
+  function divisionChoices(){
+    var progs = (vals.ENROLLMENT_ANALYSIS_PROGRAMS && vals.ENROLLMENT_ANALYSIS_PROGRAMS.length) ? vals.ENROLLMENT_ANALYSIS_PROGRAMS : [vals.ENROLLMENT_RATIO_PROGRAM];
+    var seen = {}, out = [];
+    progs.forEach(function(p){ (D.divisions[p] || []).forEach(function(d){ if (!seen[lower(d)]) { seen[lower(d)] = 1; out.push(d); } }); });
+    return out.sort(function(a, b){ return lower(a) < lower(b) ? -1 : 1; });
+  }
+  // Checkbox list: TouchPoint's names first, then any saved one it no longer has.
+  function listHTML(key){
+    var opts = KIND[key] === 'divisions' ? divisionChoices() : D.programs.slice();
+    var cur = vals[key] || [], h = '', have = {};
+    opts.forEach(function(o){ have[lower(o)] = 1; });
+    var on = {}; cur.forEach(function(c){ on[lower(c)] = 1; });
+    opts.forEach(function(o){
+      h += '<label><input type="checkbox" data-list="' + key + '" data-v="' + esc(o) + '"' + (on[lower(o)] ? ' checked' : '') + '> ' + esc(o) + '</label>';
+    });
+    cur.forEach(function(c){
+      if (have[lower(c)]) return;
+      var isId = typeof c === 'number';
+      h += '<label><input type="checkbox" data-list="' + key + '" data-v="' + esc(c) + '"' + (isId ? ' data-id="1"' : '') + ' checked> '
+        + esc(isId ? 'Division #' + c : c) + ' <span class="was-missing">' + (isId ? '(by its id)' : '(not found in TouchPoint)') + '</span></label>';
+    });
+    if (!h) h = '<span class="was-help">Nothing to pick yet.</span>';
+    return h;
+  }
+  function fieldHTML(f){
+    var key = f[0], kind = f[1], label = f[4], help = f[5], v = vals[key], id = 'was_' + key, h = '';
+    if (kind === 'bool') {
+      h = '<label class="was-check"><input type="checkbox" id="' + id + '" data-k="' + key + '"' + (v ? ' checked' : '') + '> <span>' + esc(label) + '</span></label>';
+    } else {
+      h = '<label class="was-lbl" for="' + id + '">' + esc(label) + '</label>';
+      if (kind === 'text') h += '<input type="text" class="was-in" id="' + id + '" data-k="' + key + '" value="' + esc(v) + '">';
+      else if (kind.indexOf('int') === 0) { var p = kind.split(':'); h += '<input type="number" class="was-in was-num" id="' + id + '" data-k="' + key + '" min="' + p[1] + '" max="' + p[2] + '" value="' + esc(v) + '">'; }
+      else if (kind === 'month') { h += '<select class="was-in" id="' + id + '" data-k="' + key + '">' + MONTHS.map(function(m, i){ return '<option value="' + (i + 1) + '"' + (v == i + 1 ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>'; }
+      else if (kind.indexOf('choice') === 0) { h += '<select class="was-in" id="' + id + '" data-k="' + key + '">' + kind.split(':')[1].split('|').map(function(o){ return '<option value="' + o + '"' + (v === o ? ' selected' : '') + '>' + esc(CHOICES[o] || o) + '</option>'; }).join('') + '</select>'; }
+      else if (kind === 'program') {
+        var opts = D.programs.slice(), found = opts.some(function(o){ return lower(o) === lower(v); });
+        h += '<select class="was-in" id="' + id + '" data-k="' + key + '">'
+          + (found ? '' : '<option value="' + esc(v) + '" selected>' + esc(v || '(pick one)') + (v ? ' (not found in TouchPoint)' : '') + '</option>')
+          + opts.map(function(o){ return '<option value="' + esc(o) + '"' + (lower(o) === lower(v) ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+      }
+      else if (kind === 'programs' || kind === 'divisions') h += '<div class="was-list" id="' + id + '">' + listHTML(key) + '</div>';
+      else if (kind === 'thresholds') {
+        var t = v || {};
+        h += '<div class="was-pair"><span>Needs in-reach up to <input type="number" class="was-in was-num" data-k="' + key + '" data-part="needs_inreach" min="0" max="100" value="' + esc(t.needs_inreach) + '">%</span>'
+          + '<span>Good ratio up to <input type="number" class="was-in was-num" data-k="' + key + '" data-part="good_ratio" min="0" max="100" value="' + esc(t.good_ratio) + '">%</span></div>';
+      }
+    }
+    if (help) h += '<div class="was-help">' + esc(help) + '</div>';
+    return '<div class="was-field" data-row="' + key + '">' + h + '</div>';
+  }
+  function drawForm(){
+    $('wasForm').innerHTML = D.sections.map(function(sec){
+      var rows = D.spec.filter(function(f){ return f[2] === sec; });
+      return '<fieldset data-sec="' + esc(sec) + '"><legend>' + esc(sec) + '</legend>' + rows.map(fieldHTML).join('') + '</fieldset>';
+    }).join('');
+    showHide();
+  }
+  function whenOk(rule){ return !rule || vals[rule[0]] === rule[1]; }
+  function showHide(){
+    D.spec.forEach(function(f){
+      var row = document.querySelector('#wasForm [data-row="' + f[0] + '"]');
+      if (row) row.hidden = !((adv || f[3]) && whenOk(WHEN[f[0]]));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#wasForm fieldset'), function(fs){
+      var any = Array.prototype.some.call(fs.querySelectorAll('.was-field'), function(r){ return !r.hidden; });
+      fs.hidden = !any || !whenOk(SEC_WHEN[fs.getAttribute('data-sec')]);
+    });
+    $('wasAdv').checked = adv;
+  }
+  function changed(){ dirty = true; $('wasMsg').className = 'was-msg'; $('wasMsg').textContent = 'Not saved yet.'; }
+  function readInput(el){
+    var key = el.getAttribute('data-k'), kind = KIND[key];
+    if (el.getAttribute('data-list')) {
+      key = el.getAttribute('data-list');
+      vals[key] = Array.prototype.filter.call(document.querySelectorAll('input[data-list="' + key + '"]'), function(b){ return b.checked; })
+        .map(function(b){ return b.getAttribute('data-id') ? parseInt(b.getAttribute('data-v'), 10) : b.getAttribute('data-v'); });
+    } else if (kind === 'bool') vals[key] = el.checked;
+    else if (kind === 'thresholds') { var t = {}; for (var x in (vals[key] || {})) t[x] = vals[key][x]; t[el.getAttribute('data-part')] = parseInt(el.value, 10) || 0; vals[key] = t; }
+    else if (kind === 'month' || kind.indexOf('int') === 0) vals[key] = parseInt(el.value, 10) || 0;
+    else vals[key] = el.value;
+    if (key === 'ENROLLMENT_ANALYSIS_PROGRAMS' || key === 'ENROLLMENT_RATIO_PROGRAM') {
+      var dl = $('was_TRUE_UNIQUE_DIVISIONS'); if (dl) dl.innerHTML = listHTML('TRUE_UNIQUE_DIVISIONS');
+    }
+    showHide(); changed();
+  }
+  function onEdit(e){ var el = e.target; if (el && (el.getAttribute('data-k') || el.getAttribute('data-list'))) readInput(el); }
+
+  // ---- Bring over settings from an older copy (settings written at the top of the script)
+  // Reads Python values (text, numbers, True/False, lists, dictionaries); never runs anything.
+  function skip(p, inside){
+    for (;;) {
+      var c = p.s.charAt(p.i);
+      if (c === ' ' || c === '\t') p.i++;
+      else if (c === '\\' && p.s.charAt(p.i + 1) === '\n') p.i += 2;
+      else if (inside && c === '\n') p.i++;
+      else if (inside && c === '#') { while (p.i < p.s.length && p.s.charAt(p.i) !== '\n') p.i++; }
+      else return;
+    }
+  }
+  function pyString(p, raw){
+    var s = p.s, q = s.charAt(p.i), end = s.substr(p.i, 3) === q + q + q ? q + q + q : q, out = '';
+    p.i += end.length;
+    for (;;) {
+      if (p.i >= s.length) throw 'string';
+      if (s.substr(p.i, end.length) === end) { p.i += end.length; return out; }
+      var c = s.charAt(p.i);
+      if (c === '\n' && end.length === 1) throw 'string';
+      if (c === '\\' && !raw) { var n = s.charAt(p.i + 1), m = {n: '\n', t: '\t', '\\': '\\', "'": "'", '"': '"'}; out += m.hasOwnProperty(n) ? m[n] : '\\' + n; p.i += 2; continue; }
+      out += c; p.i++;
+    }
+  }
+  function pyValue(p, inside){
+    skip(p, inside);
+    var s = p.s, c = s.charAt(p.i), m;
+    if (c === '[' || c === '(') {
+      var close = c === '[' ? ']' : ')', arr = []; p.i++;
+      for (;;) {
+        skip(p, true); if (s.charAt(p.i) === close) { p.i++; return arr; }
+        arr.push(pyValue(p, true)); skip(p, true);
+        if (s.charAt(p.i) === ',') { p.i++; continue; }
+        if (s.charAt(p.i) === close) { p.i++; return arr; }
+        throw 'list';
+      }
+    }
+    if (c === '{') {
+      var obj = {}; p.i++;
+      for (;;) {
+        skip(p, true); if (s.charAt(p.i) === '}') { p.i++; return obj; }
+        var key = pyValue(p, true); skip(p, true);
+        if (s.charAt(p.i) !== ':') throw 'dict'; p.i++;
+        obj[key] = pyValue(p, true); skip(p, true);
+        if (s.charAt(p.i) === ',') { p.i++; continue; }
+        if (s.charAt(p.i) === '}') { p.i++; return obj; }
+        throw 'dict';
+      }
+    }
+    if ((m = /^([uUrRbB]{0,2})(['"])/.exec(s.substr(p.i, 4)))) { p.i += m[1].length; return pyString(p, /r/i.test(m[1])); }
+    if ((m = /^-?\d+(\.\d+)?/.exec(s.substr(p.i, 40)))) { p.i += m[0].length; return parseFloat(m[0]); }
+    if ((m = /^(True|False|None)(?![\w])/.exec(s.substr(p.i, 6)))) { p.i += m[1].length; return m[1] === 'True' ? true : m[1] === 'False' ? false : null; }
+    throw 'value';
+  }
+  function readOldSettings(text){
+    var s = String(text || '').replace(/\r/g, ''), out = {}, re = /^([A-Z][A-Z0-9_]*)[ \t]*=(?!=)/gm, m;
+    var a = s.search(/^#### USER CONFIG FIELDS/m), b = s.search(/^#### START OF CODE/m);
+    if (a >= 0 && b > a) s = s.slice(a, b);          // only the settings part of a whole script
+    while ((m = re.exec(s))) {
+      var p = {s: s, i: m.index + m[0].length};
+      try {
+        var v = pyValue(p, false); skip(p, false);
+        var c = s.charAt(p.i);
+        if (p.i >= s.length || c === '\n' || c === '#') out[m[1]] = v;
+      } catch(e) {}
+    }
+    return out;
+  }
+  function fit(kind, v){
+    if (kind === 'bool') return typeof v === 'boolean' ? v : (v === 0 || v === 1) ? !!v : undefined;
+    if (kind === 'month' || kind.indexOf('int') === 0) return typeof v === 'number' ? Math.round(v) : undefined;
+    if (kind.indexOf('choice') === 0) { var o = kind.split(':')[1].split('|'); return typeof v === 'string' && o.indexOf(lower(v)) >= 0 ? lower(v) : undefined; }
+    if (kind === 'text') return v === null ? '' : (typeof v === 'string' || typeof v === 'number') ? String(v) : undefined;
+    if (kind === 'program') return typeof v === 'string' ? v : undefined;
+    if (kind === 'programs') return Array.isArray(v) ? v.filter(function(x){ return typeof x === 'string' && lower(x); }) : undefined;
+    if (kind === 'divisions') return Array.isArray(v) ? v.filter(function(x){ return typeof x === 'number' || (typeof x === 'string' && lower(x)); }) : undefined;
+    if (kind === 'thresholds') return v && typeof v.needs_inreach === 'number' && typeof v.good_ratio === 'number' ? {needs_inreach: v.needs_inreach, good_ratio: v.good_ratio} : undefined;
+    return undefined;
+  }
+  function bringOver(){
+    var got = readOldSettings($('wasOld').value), n = 0;
+    D.spec.forEach(function(f){
+      if (!got.hasOwnProperty(f[0])) return;
+      var v = fit(f[1], got[f[0]]);
+      if (v !== undefined) { vals[f[0]] = v; n++; }
+    });
+    // Older copies hid Enrollment Metrics with an empty program list.
+    if (got.hasOwnProperty('ENROLLMENT_ANALYSIS_PROGRAMS') && !got.hasOwnProperty('SHOW_ENROLLMENT_METRICS')
+        && Array.isArray(got.ENROLLMENT_ANALYSIS_PROGRAMS) && !got.ENROLLMENT_ANALYSIS_PROGRAMS.length) vals.SHOW_ENROLLMENT_METRICS = false;
+    var st = $('wasOldMsg');
+    if (!n) { st.className = 'was-msg was-bad'; st.textContent = 'No settings found in that text. Paste your old script (all of it, or the part between USER CONFIG FIELDS and START OF CODE).'; return; }
+    adv = true; drawForm(); changed();
+    st.className = 'was-msg was-ok'; st.textContent = 'Filled in ' + n + ' settings from your old copy. Check them below, then press Save.';
+  }
+
+  // ---- Save
+  function save(){
+    var btn = $('wasSave'); btn.disabled = true;
+    $('wasMsg').className = 'was-msg'; $('wasMsg').textContent = 'Saving...';
+    var data = btoa(unescape(encodeURIComponent(JSON.stringify(vals))));
+    var x = new XMLHttpRequest();
+    x.open('POST', location.pathname.replace('/PyScript/', '/PyScriptForm/'), true);
+    x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+    x.onload = function(){
+      var r; try { r = JSON.parse(x.responseText); } catch(e) { r = {success: false, message: 'Unexpected reply. Nothing may have been saved.'}; }
+      btn.disabled = false;
+      $('wasMsg').className = 'was-msg ' + (r.success ? 'was-ok' : 'was-bad');
+      $('wasMsg').textContent = r.message || '';
+      if (r.success) { dirty = false; D.saved = true; }
+    };
+    x.onerror = function(){ btn.disabled = false; $('wasMsg').className = 'was-msg was-bad'; $('wasMsg').textContent = 'Network error. Nothing was saved.'; };
+    x.send('wa_save=1&wa_data=' + encodeURIComponent(data));
+  }
+
+  $('wasForm').addEventListener('change', onEdit);
+  $('wasForm').addEventListener('input', function(e){ if (e.target && e.target.type === 'text') onEdit(e); });
+  $('wasAdv').onchange = function(){ adv = this.checked; try { localStorage.setItem('waSettings.advanced', adv ? '1' : '0'); } catch(e) {} showHide(); };
+  $('wasSave').onclick = save;
+  $('wasOldGo').onclick = bringOver;
+  $('wasBack').href = location.pathname.replace('/PyScriptForm/', '/PyScript/');
+  window.addEventListener('beforeunload', function(e){ if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  if (!D.saved) $('wasOldBox').open = true;
+  drawForm();
+})();
+"""
+
+
+def wa_settings_page():
+    """The Settings page (admins only)."""
+    if not model.UserIsInRole('Admin'):
+        return '<p>Only a TouchPoint admin can change the Weekly Attendance settings.</p>'
+    programs, divisions = [], {}
+    try:
+        for r in q.QuerySql("SELECT Name FROM Program WITH (NOLOCK) WHERE ISNULL(Name, '') <> '' ORDER BY Name"):
+            programs.append(r.Name)
+        for r in q.QuerySql("""SELECT p.Name AS Prog, d.Name AS Div FROM Division d WITH (NOLOCK)
+                               JOIN Program p WITH (NOLOCK) ON p.Id = d.ProgId
+                               WHERE ISNULL(d.Name, '') <> '' ORDER BY d.Name"""):
+            divisions.setdefault(r.Prog, []).append(r.Div)
+    except Exception:
+        pass
+    data = {
+        'spec': [[k, kind, sec, simple, label, help] for k, d, kind, sec, simple, label, help in WA_SPEC],
+        'sections': WA_SECTIONS,
+        'values': WA_SETTINGS,
+        'programs': programs,
+        'divisions': divisions,
+        'saved': WA_SETTINGS_SAVED,
+    }
+    js = WA_SETTINGS_JS.replace('__DATA__', wa_json(data).replace('<', '\\u003c'))
+    return (WA_SETTINGS_CSS + """
+<div id="waSet">
+  <div class="was-top">
+    <div><a id="wasBack" href="#">&larr; Back to the report</a><h2>Weekly Attendance settings</h2></div>
+    <label class="was-mode"><input type="checkbox" id="wasAdv"> Show all settings</label>
+  </div>
+  <p class="was-sub">These are kept apart from the script, so updating Weekly Attendance never changes them.
+  Most churches only need the first two sections; turn on Show all settings for columns, the year, and Enrollment Metrics.</p>
+  <details id="wasOldBox"><summary>Bring over settings from an older copy</summary>
+    <p class="was-help">Older copies kept their settings at the top of the script. Paste that script here (all of it is fine),
+    press Fill in, check the form, then press Save. Nothing is saved until you do.</p>
+    <textarea id="wasOld" spellcheck="false" placeholder="Paste your old Weekly Attendance script here"></textarea>
+    <button type="button" class="was-btn2" id="wasOldGo">Fill in</button> <span id="wasOldMsg" class="was-msg"></span>
+  </details>
+  <div id="wasForm"></div>
+  <div class="was-bar"><button type="button" class="was-btn" id="wasSave">Save</button><span id="wasMsg" class="was-msg"></span></div>
+</div>
+<script>""" + js + "</script>")
 
 # Add this at the very beginning of your script, immediately after your config section
 # Before you define any classes or do any processing
@@ -8494,9 +8819,11 @@ class AttendanceReport:
     
 # Create and run the report
 try:
-    # Update now (admins): save the newest version, keeping this church's settings.
-    # Its own branch below (no early exit), so nothing else runs for it.
+    # Admin requests, each its own branch below (no early exit): Update now, Save
+    # settings, and the Settings page.
     _wa_update_request = getattr(model.Data, 'wa_update', '') == '1'
+    _wa_save_request = getattr(model.Data, 'wa_save', '') == '1'
+    _wa_settings_page = getattr(model.Data, 'wa_settings', '') == '1'
 
     # Handle AJAX exception management requests first
     # TouchPoint may pass form data with or without 'Data.' prefix
@@ -8517,11 +8844,18 @@ try:
                     pass
     
     if _wa_update_request:
-        model.Header = "application/json"
         try:
-            print json.dumps(wa_apply_update())
+            print wa_json(wa_apply_update())
         except Exception as _wa_e:
-            print json.dumps({'success': False, 'message': 'The update stopped: %s' % _wa_e})
+            print wa_json({'success': False, 'message': 'The update stopped: %s' % _wa_e})
+    elif _wa_save_request:
+        try:
+            print wa_json(wa_save_settings())
+        except Exception as _wa_e:
+            print wa_json({'success': False, 'message': 'Not saved: %s' % _wa_e})
+    elif _wa_settings_page:
+        model.Header = 'Weekly Attendance Settings'
+        print wa_settings_page()
     elif ajax_action:
         import json
         response = {'success': False, 'message': ''}
@@ -8719,7 +9053,7 @@ try:
         performance_timer.start("script_execution")
         report = AttendanceReport()
         report_html = report.generate_report()
-        print wa_update_banner()
+        print wa_admin_bar()
         print report_html
         performance_timer.end("script_execution")
     
