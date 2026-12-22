@@ -34,8 +34,12 @@
 #   Subscribers  TouchPoint's subscriber list next to PBT's, by cell number.
 #   Delivery     when each group text went out and how long it took.
 #   Usage        credits, plan used, waste, and what is behind each number.
-#   Changes      every name change and group change made in PBT from here.
+#   Changes      every name change and group change made in PBT from here,
+#                and every change made on the Groups page.
 # (These were TPxi_PBTNameSync.)
+#   Groups       (1.1.0) every texting group on SMS Management by ministry,
+#                with 90-day usage and who is on it; add and take off people,
+#                follow a list, fix what needs a look, and make or delete groups.
 #
 # Data saved by the two older scripts keeps its Special Content names
 # (TPxi_TextingInbox*, TPxi_PBTNameSync*), so nothing is lost by switching.
@@ -49,6 +53,102 @@
 # OPEN IT AT /PyScriptForm/TPxi_Texting (not /PyScript/).
 #
 # VERSION HISTORY
+#   1.1.0  Admin tools > Groups: every texting group on SMS Management in one
+#          place, by the ministry it belongs to (TouchPoint has no place for
+#          it, so this keeps it), with how much it is used in the last 90 days
+#          from TouchPoint's own records: texts, replies, subscribers, opted
+#          out, who sent them (TouchPoint's automatic texts counted apart), and
+#          who on it has not sent anything. Everyone on a group shows with
+#          their TouchPoint login and last sign-in, so a person with two
+#          logins, or two people with one name, can be told apart.
+#          Add and take off people, turn reply alerts on and off, turn groups
+#          on, all from here: the page presses SMS Management's own links as
+#          you, then reads the group back to check each change stuck.
+#          By person: one person's groups at once, which login texts, reply
+#          alerts for each group, and "give them the same groups as" someone
+#          else.
+#          Add people from a name search, involvements (picking which kinds
+#          of people, like leaders), or a tag, seeing first which login each
+#          person gets and anything that would stop them texting. SendSMS is
+#          given only to people with one login (TouchPoint's AddRole gives it
+#          to the first login, and makes a login for someone with none), and
+#          the line next to Add or Save says who gets it.
+#          Taking someone off their last texting group asks first, with an
+#          unticked box to take their SendSMS role away too (one login only,
+#          never the Admin login, the same RemoveRole call TPxi_AccessAudit
+#          makes). The box says SendSMS also lets them send app notifications
+#          and announcements. By person offers the same for someone who has
+#          SendSMS but is on no group.
+#          While changes go through, the status line stays in view with a
+#          progress bar and says which one it is on; people being added show
+#          in the group at once (Adding...), people being taken off show
+#          Taking off..., and after Add people the page scrolls to the group.
+#          A group can follow a list (involvements or a tag): opening it shows
+#          who to add and take off, applied with one click. Nothing runs on
+#          its own: TouchPoint only lets someone signed in change texting groups.
+#          Needs a look: people on a group twice, people who can't text from
+#          their group, logins nobody uses, deleted or deceased, with fixes.
+#          Turn it off (PoweredByText groups): a pause. Nobody can send from
+#          it and it leaves the inbox; replies still come into TouchPoint and
+#          reply alerts still email; people, history, subscribers and keywords
+#          stay. Turn it on brings it back. (TouchPoint has no off switch for
+#          Twilio groups, so none is offered.)
+#          Turned off is split into: Gone from PoweredByText ("(Invalid
+#          Group)": TouchPoint's sync found PoweredByText no longer has them),
+#          Extra copies (two TouchPoint groups linked to one PoweredByText
+#          group; a reply can land on either; the copy with the numbers is
+#          kept), and the rest. Each kind can be deleted together, and
+#          deleting them sticks (TouchPoint only brings a group back when no
+#          copy is left). "Check with PoweredByText and Twilio" reads both,
+#          changes nothing, and lists groups the service no longer has
+#          (deleted in PoweredByText since the last sync, or a Twilio number
+#          no longer in the account); a service it cannot read marks nothing.
+#          Deleting an extra copy never deletes the PoweredByText group the
+#          other copy still uses.
+#          NUMBERS. A Twilio group's panel lists its numbers: Add a number
+#          (the Twilio numbers no group uses, showing whether replies reach
+#          TouchPoint) and Remove (warns that replies to texts from that
+#          number stop reaching TouchPoint). With two or more, texts take
+#          turns between them. A PoweredByText group's numbers come from its
+#          division; TouchPoint copies them when the group is linked and its
+#          sync never updates them, so the check also compares each group's
+#          numbers with PoweredByText's and marks "Numbers out of date", with
+#          Refresh numbers (one group, or all): new numbers on first, then the
+#          old ones off, through SMS Management's own number links. Extra
+#          copies are not refreshed. The "All" filter is now "Turned on", with a
+#          line under the list for the turned-off ones.
+#          New group, start to finish on this page: a PoweredByText group is
+#          made in PoweredByText by your rights there (the divisions you may
+#          add to, the numbers that division texts from, an optional keyword
+#          checked as you type), linked in TouchPoint and turned on, its
+#          ministry set, then Add people opens. A Twilio group is made in
+#          TouchPoint with one of the church's Twilio numbers (showing whether
+#          its replies reach TouchPoint). PoweredByText setup's own New group
+#          also ends with a Link it in TouchPoint button now.
+#          Delete a group (type its name to confirm): it comes off SMS
+#          Management the way SMS Management's own Delete does (TouchPoint
+#          keeps its texting history, so it is hidden, not erased), then a
+#          PoweredByText group is deleted in PoweredByText too, by your rights
+#          there, so TouchPoint's nightly sync cannot bring it back turned off.
+#          TouchPoint's own groups cannot be deleted here.
+#          Sorting: group name A to Z, or grouped by ministry under headings.
+#          A tip explains ministries until some are set, then offers the
+#          grouped view; "Make this the default" sets how the page opens for
+#          every admin (saved in TPxi_TextingGroups).
+#          Every change made here is in Admin tools > Changes.
+#          INBOX, faster and steadier: each refresh is one request (the list,
+#          plus the open conversation only when something changed; was two
+#          every time). Fixes: with a conversation open, every refresh marked
+#          it read again, which counted as a change, so the whole list and
+#          conversation were rebuilt every 30 seconds; and the change check
+#          read only the first 200 characters of the saved state, so a
+#          coworker's Done often did not show until a new text came in.
+#          Every request has a time limit, so a dropped connection no longer
+#          leaves Send on "Sending..." or stops the refreshing. The page says
+#          Offline and catches up when the connection returns, pauses after
+#          20 minutes away, catches up on focus, and marks texts that arrive
+#          in the open conversation New (with a button when out of sight, and
+#          the count in the tab title while you are elsewhere).
 #   1.0.11 Names: changing names in PoweredByText is on. PoweredByText added a
 #          way to update a contact (November 2026). Each change reads the
 #          contact's whole record, sends all of it back with the new name
@@ -201,7 +301,7 @@ import json
 import re
 import datetime
 
-TEXTING_VERSION = '1.0.11'
+TEXTING_VERSION = '1.1.0'
 # Updates come from the same TPxi script service as the other TPxi tools:
 # the page asks DC_API_BASE which version is newest, and an admin's Update
 # pulls the new code from DC_API_WORKER and saves it over this script.
@@ -290,8 +390,9 @@ model.Header = ''          # the page draws its own title; TouchPoint's is hidde
 #       of its first sent text (SMSItems) when they have never texted in.
 #     * The sent log keeps a SHA-256 fingerprint of each message (to put the
 #       sender's name on it later), never the message itself.
-#   Staff first names and times are stored. The page refreshes every 15
-#   seconds.
+#   Staff first names and times are stored. The page refreshes every 30
+#   seconds with one request (60 after 5 idle minutes, paused after 20,
+#   never while the tab is hidden).
 #
 
 HOSTS = [
@@ -1558,7 +1659,24 @@ def change_mark():
     r = q.QuerySqlTop1("SELECT (SELECT MAX(Id) FROM SmsReceived WITH (NOLOCK)) I, (SELECT MAX(Id) FROM SMSItems WITH (NOLOCK)) O")
     st = model.TextContent(STATE_CONTENT) or ''
     rd = model.TextContent(READS_PREFIX + str(int(ME))) or '' if ME else ''
-    return '%s.%s.%s' % (r.I if r else 0, r.O if r else 0, fingerprint(st + '|' + rd))
+    return '%s.%s.%s' % (r.I if r else 0, r.O if r else 0, whole_hash(st + '|' + rd))
+
+
+def whole_hash(text):
+    """A short hash of ALL of the text (1.1.0). change_mark used fingerprint(),
+    which looks at only the first 200 characters (it is for matching texts),
+    so a coworker's Done or a read past that point never changed the mark and
+    the inbox kept saying 'same'."""
+    t = text or ''
+    try:
+        import System
+        from System.Security.Cryptography import SHA256
+        from System.Text import Encoding
+        h = SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(t))
+        return System.BitConverter.ToString(h).Replace('-', '').lower()[:20]
+    except ImportError:
+        import hashlib
+        return hashlib.sha256(t.encode('utf-8')).hexdigest()[:20]
 
 
 class Steps(object):
@@ -1789,6 +1907,23 @@ def quiet_check(facts, now):
     return 'It is quiet hours (%s). Most people would rather not get a text now.' % quiet_span()
 
 
+def act_tick():
+    """The inbox's refresh, one request (1.1.0): the list, and the open
+    conversation only when something changed. Both use the same change mark,
+    so when the list is the same the conversation is too."""
+    res = act_threads()
+    if res.get('same') or not _param('gid'):
+        return res
+    try:
+        t = act_thread()
+    except Exception as e:
+        t = {'success': False, 'message': unicode(e)}
+    res['thread'] = t
+    if t.get('success') and t.get('mark'):
+        res['mark'] = t['mark']   # marking it read changes the mark; keep the newest
+    return res
+
+
 def act_thread():
     gid = int(_param('gid', '0'))
     num = digits10(_param('num'))
@@ -1807,9 +1942,16 @@ def act_thread():
     sp.mark('id')
     if tid and ME and _param('claim') in ('1', 'read'):
         # Opening it (or staying on it while new texts arrive) marks it read for me.
+        # A refresh with nothing newer than my last read writes nothing (1.1.0):
+        # each write changed the change mark, so with a conversation open every
+        # refresh rebuilt the whole list and conversation.
         reads = load_reads()
-        reads[tid] = now
-        save_reads(reads, now)
+        newest = max([e['t'] for e in evs] or [''])
+        if _param('claim') == '1' or (reads.get(tid) or '') < newest:
+            reads[tid] = now
+            save_reads(reads, now)
+            if mark:
+                mark = change_mark()
     st = load_state().get(tid, {}) if tid else {}
     group_texts = None
     if with_pbt:
@@ -5838,6 +5980,8 @@ def inbox_post():
             raise Exception('The texting inbox is for staff (Access role).')
         if action == 'threads':
             res = act_threads()
+        elif action == 'tick':
+            res = act_tick()
         elif action == 'thread':
             res = act_thread()
         elif action == 'send':
@@ -6118,7 +6262,7 @@ def admin_post():
                         c = unicode(c)
                         m = re.match(r'^(.*?): (.*?) -> (.*)$', c, re.S)
                         what, old, new, note = (m.group(1), m.group(2), m.group(3), '') if m else ('Group settings', '', '', c)
-                        rows.append({'kind': 'group', 'what': what, 'when': e.get('when') or '', 'by': by, 'source': 'Setup',
+                        rows.append({'kind': 'group', 'what': what, 'when': e.get('when') or '', 'by': by, 'source': e.get('src') or 'Setup',
                                      'num': '', 'group': e.get('group') or '', 'before': old, 'after': new, 'pid': None,
                                      'result': 'changed' if e.get('ok') else 'unconfirmed', 'msg': note})
             rows.sort(key=lambda e: e.get('when') or '', reverse=True)
@@ -6131,6 +6275,8 @@ def admin_post():
             mb_sync(s, name)
             save_settings(s)
             print safe_json({'success': True, 'installed': MB_START in mb_read()})
+        elif action in GX_ACTIONS:
+            print safe_json(gx_post(action))
         else:
             print safe_json({'success': False, 'message': 'Unknown action'})
     except Exception as e:
@@ -6424,7 +6570,7 @@ def inbox_page():
     </ul>
 
     <h4 id="h-refresh">Updates</h4>
-    <p>The page checks for new texts on its own: every 10 seconds while you are working in a conversation, every 15 while you are on the page, and once a minute after 5 minutes with no clicks or typing. It checks right away when you come back. It stops while the browser tab is hidden. Your half-typed reply and any attachment are kept.</p>
+    <p>The page checks for new texts on its own: every 30 seconds while you are on the page, once a minute after 5 minutes with no clicks or typing, and not at all after 20 minutes away (it says <b>Paused</b>; click anywhere to start again). It checks right away when you come back to the tab or the connection returns, and stops while the tab is hidden. A text that arrives in the conversation you have open is marked <b>New</b>. If the connection drops, the page says <b>Offline</b> and catches up when it is back. Your half-typed reply and any attachment are kept.</p>
 
     <h4 id="h-who">Who can see and send</h4>
     <p>You see conversations for the texting groups you are listed in on TouchPoint&rsquo;s SMS settings. To send, you also need the SendSMS role and to be a member of the group. Ask your administrator if a group is missing. If your administrator lets admins see every group, admins can read the others but send only from their own.</p>
@@ -6524,7 +6670,12 @@ def inbox_page():
     var x = new XMLHttpRequest(), t0 = Date.now();
     x.open('POST', base, true);
     x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-    x.onload = function(){ var r; try { r = JSON.parse(x.responseText); } catch(e) {
+    // A time limit on every request (1.1.0). Without one, a request lost to a
+    // dropped connection left Send on "Sending..." and stopped every refresh.
+    x.timeout = /^(send|group_send|upload_media)$/.test(data.action) ? 120000 : 30000;
+    x.ontimeout = function(){ netTrouble(); cb({success:false, timeout:true, message:'No answer from TouchPoint in time. '
+      + 'If you were sending, the text may have gone out: look at the conversation before sending again.'}); };
+    x.onload = function(){ netOk(); var r; try { r = JSON.parse(x.responseText); } catch(e) {
       r = {success:false, message:'Unexpected reply from TouchPoint.'}; }
       // How long each request took from the page's side, so a wait behind
       // another request (TouchPoint runs one at a time) can be told apart
@@ -6532,8 +6683,51 @@ def inbox_page():
       if (window.console) console.log('[Texting] ' + data.action + (data.gt == '1' ? ' (with PoweredByText)' : '') + ': ' + (Date.now() - t0) + ' ms' +
         (r && r.steps && data.action == 'thread' ? ' (' + r.steps.map(function(x){ return x[0] + ' ' + x[1]; }).join(', ') + ')' : ''));
       cb(r); };
-    x.onerror = function(){ cb({success:false, message:'Network error'}); };
+    x.onerror = function(){ netTrouble(); cb({success:false, message:'Network error'}); };
     x.send(Object.keys(data).map(function(k){ return k + '=' + encodeURIComponent(data[k]); }).join('&'));
+  }
+  // ------------------------------------------------ connection, paused, new texts (1.1.0)
+  var netFails = 0, offline = false, paused = false, baseTitle = document.title;
+  (function(){
+    var st = document.createElement('style');
+    st.textContent = '#txapp .txnet{margin:0 0 8px;padding:8px 12px;border-radius:8px;background:#fff7e0;color:#6e4700;font-size:13px}'
+      + '#txapp .m.isnew .b{box-shadow:0 0 0 2px #f59e0b;animation:txglow 2.5s ease-out}'
+      + '@keyframes txglow{from{background:#fff3c4}}'
+      + '@media (prefers-reduced-motion: reduce){#txapp .m.isnew .b{animation:none}}'
+      + '#txapp .newtag{display:inline-block;font-size:11px;font-weight:700;color:#92400e;background:#fef3c7;border-radius:99px;padding:1px 7px;margin:0 0 3px}'
+      + '#txapp .newjump{display:block;margin:6px auto;padding:6px 14px;border-radius:99px;border:1px solid #1e3a5f;background:#1e3a5f;color:#fff;cursor:pointer;font-size:13px}';
+    document.head.appendChild(st);
+  })();
+  function netShow(){
+    var list = $('list'); if (!list) return;
+    var el = $('txnet');
+    if (!el) { el = document.createElement('div'); el.id = 'txnet'; el.className = 'txnet'; el.setAttribute('role', 'status'); list.parentNode.insertBefore(el, list); }
+    var t = offline ? 'Offline. Conversations refresh when the connection is back.'
+      : paused ? 'Paused after 20 minutes away. Click anywhere to refresh.'
+      : netFails >= 2 ? 'Can not reach TouchPoint right now. This keeps trying.' : '';
+    el.textContent = t; el.style.display = t ? '' : 'none';
+  }
+  function netOk(){ if (netFails) { netFails = 0; netShow(); } }
+  function netTrouble(){ netFails++; netShow(); }
+  function setPaused(on){ paused = on; netShow(); }
+  function newestIn(d){ var n = ''; ((d && d.events) || []).forEach(function(e){ if (e.dir == 'in' && e.t > n) n = e.t; }); return n; }
+  function restoreTitle(){ if (document.title != baseTitle) document.title = baseTitle; }
+  // Texts that arrived in the open conversation since it last drew: a tag and
+  // a short glow, a button when they are out of sight, and the tab title.
+  function markNew(r, before, atBottom){
+    if (!before) return;
+    var n = r.events.filter(function(e){ return e.dir == 'in' && e.t > before; }).length;
+    if (!n) return;
+    var ins = document.querySelectorAll('#msgs .m.in');
+    for (var i = Math.max(0, ins.length - n); i < ins.length; i++) {
+      ins[i].className += ' isnew';
+      ins[i].insertAdjacentHTML('afterbegin', '<span class="newtag">New</span>');
+    }
+    if (!atBottom && $('msgs') && !$('newjump')) {
+      $('msgs').insertAdjacentHTML('afterend', '<button type="button" class="newjump" id="newjump">' + n + ' new text' + (n == 1 ? '' : 's') + ' &darr;</button>');
+      $('newjump').onclick = function(){ var b = $('msgs'); b.scrollTop = b.scrollHeight; this.parentNode.removeChild(this); };
+    }
+    if (document.hidden || !document.hasFocus()) document.title = '(' + n + ' new) ' + baseTitle;
   }
   // ------------------------------------------------ credit meter
   // Plain text (GSM-7): 160 characters for one credit, then 153 per credit.
@@ -6591,7 +6785,26 @@ def inbox_page():
   function loadThreads(fresh){
     if (fresh) listMark = '';
     threadsDays = $('days').value;
-    post({action:'threads', days:threadsDays, mark:listMark}, function(r){
+    post({action:'threads', days:threadsDays, mark:listMark}, applyThreads);
+  }
+  // The refresh: one request for the list and, when anything changed, the
+  // open conversation too (1.1.0; was two requests every time).
+  function tick(){
+    var key = cur ? cur.key : null, data = {action:'tick', days:threadsDays || $('days').value, mark:listMark};
+    if (cur && curData && curData.tid !== undefined && $('msgs')) { data.gid = cur.gid; data.num = cur.num; data.claim = 'read'; data.gt = '0'; }
+    post(data, function(r){
+      if (!r.success || r.same) return;
+      applyThreads(r);
+      var t = r.thread;
+      if (!t || !t.success || t.same || !cur || cur.key != key) return;
+      threadMark[key] = t.mark || '';
+      var before = newestIn(curData), keep = $('msg') ? $('msg').value : '';
+      var box = $('msgs'), atBottom = !box || (box.scrollHeight - box.scrollTop - box.clientHeight < 40);
+      curData = t; renderThread(keep, atBottom);
+      markNew(t, before, atBottom);
+    });
+  }
+  function applyThreads(r){
       if (!r.success) { $('list').innerHTML = '<div class="empty">' + esc(r.message) + '</div>'; return; }
       if (r.same) return;
       listMark = r.mark || '';
@@ -6610,7 +6823,6 @@ def inbox_page():
         if (open && !cur) { var k = open.split('|'); openThread(parseInt(k[0], 10), k[1], 'read'); }
       }
       renderList();
-    });
   }
   // The open conversation is remembered for this browser tab only (session
   // storage), so a refresh comes back to it. Nothing goes in the address,
@@ -7297,34 +7509,39 @@ def inbox_page():
   function pollDelay(){
     return Date.now() - lastAct > 5 * 60000 ? 60000 : MIN_POLL;
   }
+  // After 20 minutes with no clicks or typing it pauses and says so; any click
+  // brings it back. Offline, it waits for the connection (1.1.0).
   function poll(){
     clearTimeout(pollTimer);
     var app = document.getElementById('txapp');
-    if (!document.hidden && !busy && $('pp').style.display != 'block' && !(app && app.className.indexOf('admin') >= 0)) {
+    if (Date.now() - lastAct > 20 * 60000) { setPaused(true); return; }
+    if (!document.hidden && !offline && !busy && $('pp').style.display != 'block' && !(app && app.className.indexOf('admin') >= 0)) {
       lastPoll = Date.now();
-      loadThreads();
-      if (cur) openThread(cur.gid, cur.num, 'read');
+      tick();
       if (view == 'sends') refreshSends();
     }
     pollTimer = setTimeout(poll, pollDelay());
   }
-  // Right away if the last refresh is 30 seconds old; otherwise when it is.
-  function pollSoon(){
+  // Right away if the last refresh is 30 seconds old (or now); otherwise when it is.
+  function pollSoon(now){
     clearTimeout(pollTimer);
-    var wait = MIN_POLL - (Date.now() - lastPoll);
+    var wait = now ? 0 : MIN_POLL - (Date.now() - lastPoll);
     if (wait <= 0) poll(); else pollTimer = setTimeout(poll, wait);
   }
   ['click', 'keydown', 'touchstart'].forEach(function(ev){
     document.addEventListener(ev, function(){
-      var wasIdle = Date.now() - lastAct > 5 * 60000;
+      var wasIdle = Date.now() - lastAct > 5 * 60000, wasPaused = paused;
       lastAct = Date.now();
-      if (wasIdle) pollSoon();
+      if (wasPaused) { setPaused(false); pollSoon(true); } else if (wasIdle) pollSoon();
     }, true);
   });
   document.addEventListener('visibilitychange', function(){
     if (document.hidden) { clearTimeout(pollTimer); return; }
-    lastAct = Date.now(); pollSoon();
+    lastAct = Date.now(); restoreTitle(); if (paused) setPaused(false); pollSoon();
   });
+  window.addEventListener('focus', function(){ restoreTitle(); lastAct = Date.now(); if (paused) setPaused(false); pollSoon(); });
+  window.addEventListener('offline', function(){ offline = true; netShow(); });
+  window.addEventListener('online', function(){ offline = false; netFails = 0; netShow(); lastAct = Date.now(); pollSoon(true); });
   pollTimer = setTimeout(poll, pollDelay());
 })();
 </script>"""
@@ -7473,7 +7690,9 @@ def admin_page():
     body = """
 <div id="pbt" data-writes="__WRITES__">
   __WARN__
-  <div class="tabs"><a href="#" data-tab="sync" class="on">Names</a><a href="#" data-tab="history">Changes</a><a href="#" data-tab="delivery">Delivery</a><a href="#" data-tab="usage">Usage</a><a href="#" data-tab="twusage">Twilio usage</a><a href="#" data-tab="twmonths">Twilio by month</a><a href="#" data-tab="settings">Settings</a><a href="#" data-tab="setup">PoweredByText setup</a><a href="#" data-tab="check">Connection check</a></div>
+  <div class="tabs"><a href="#" data-tab="sync" class="on">Names</a><a href="#" data-tab="history">Changes</a><a href="#" data-tab="delivery">Delivery</a><a href="#" data-tab="usage">Usage</a><a href="#" data-tab="twusage">Twilio usage</a><a href="#" data-tab="twmonths">Twilio by month</a><a href="#" data-tab="settings">Settings</a><a href="#" data-tab="setup">PoweredByText setup</a><a href="#" data-tab="check">Connection check</a><a href="#" data-tab="groups">Groups</a></div>
+
+  <div id="tab-groups" style="display:none"><div id="gx" aria-live="polite"><p class="lede">Loading the texting groups...</p></div></div>
 
   <div id="tab-sync">
   <div id="namestop" class="box" style="display:none;border-left:4px solid #b3261e"></div>
@@ -7873,6 +8092,8 @@ def admin_page():
       $('tab-settings').style.display = t == 'settings' ? '' : 'none';
       $('tab-check').style.display = t == 'check' ? '' : 'none';
       $('tab-setup').style.display = t == 'setup' ? '' : 'none';
+      $('tab-groups').style.display = t == 'groups' ? '' : 'none';
+      if (t == 'groups' && window.gxOpen) window.gxOpen();
       if (t == 'usage' && !momData && !$('mbuild').disabled) build('saved');
       if (t == 'history') loadHistory();
     };
@@ -8558,16 +8779,27 @@ def admin_page():
           + '<textarea id="gnreply2" aria-label="Reply">' + esc(GED.reply) + '</textarea><button type="button" id="gnkwgo">Add it</button></div>'
           + '<div class="note" id="gnkwst2"></div></div>' : '')
         + '<p>Numbers: <b>' + esc((r.numbers || []).join(', ') || 'none yet') + '</b>' + (g.leaders.length ? ' &middot; Leader in PoweredByText: ' + esc(g.leaders.join(', ')) : '') + '</p>'
-        + '<p><b>Still to do</b> (the group cannot be texted from TouchPoint until 1 and 2 are done):</p><ol>'
-        + '<li><b>Link it in TouchPoint.</b> Open <a href="/SMSManagement" target="_blank">SMS Management</a>, press <b>Add New Group</b>, '
-        + 'choose PoweredByText, pick the Campus <b>' + esc(u.name) + '</b> and Select Group <b>' + esc(g.name) + '</b>, then save. '
-        + 'If it is not in the list yet, press <b>Sync PBT</b> first. Linking also points the group\\'s replies at TouchPoint.</li>'
-        + '<li><b>Give people access.</b> In the same group on SMS Management, add the <b>Users</b> who should read its replies and send from it '
-        + '(sending also needs the SendSMS role).</li>'
-        + '<li><b>Leaders in PoweredByText</b>, if anyone besides the Account Admin should manage it there: PoweredByText\\'s Users page.</li>'
-        + '<li><b>Check it.</b> Press <b>Load the setup</b> again: the group should show its TouchPoint group, staff and the TouchPoint webhook.</li></ol>'
+        + '<div class="box"><b>Next: link it in TouchPoint, then add people.</b> Linking puts it on SMS Management with its numbers and turns it on, '
+        + 'so it can be texted from TouchPoint and replies reach TouchPoint.'
+        + '<div class="bar" style="margin-top:8px"><button type="button" id="gnlink">Link it in TouchPoint</button> <span class="status" id="gnlinkst"></span></div></div>'
+        + '<p class="note">Leaders in PoweredByText, if anyone besides the Account Admin should manage it there: PoweredByText\\'s Users page. '
+        + 'If linking here does not work, link it by hand: <a href="/SMSManagement" target="_blank">SMS Management</a>, Add New Group, PoweredByText, '
+        + 'Campus <b>' + esc(u.name) + '</b>, Select Group <b>' + esc(g.name) + '</b> (press Sync PBT first if it is not listed).</p>'
         + '<div class="bar"><button type="button" class="ghost" id="gndone">Close</button></div></div>';
       $('gndone').onclick = function(){ $('suedit').innerHTML = ''; GED = null; $('suedithome').appendChild($('suedit')); };
+      var linkDesc = GED.description;
+      $('gnlink').onclick = function(){
+        var lb = this;
+        if (!window.gxLinkPbt) { $('gnlinkst').textContent = 'Reload the page, then try again.'; return; }
+        lb.disabled = true; $('gnlinkst').textContent = 'Linking...';
+        window.gxLinkPbt({name: g.name, description: linkDesc, ext: r.groupId, unit: u.id}, function(res){
+          $('gnlinkst').textContent = res.msg;
+          lb.disabled = false;
+          if (!res.gid) return;
+          lb.textContent = 'Add people';
+          lb.onclick = function(){ window.gxGo(res.gid); };
+        });
+      };
       if ($('gnkw2')) {
         $('gnkw2').onchange = function(){ kwCheck(this, $('gnkwst2'), r.groupId); };
         $('gnkwgo').onclick = function(){
@@ -9519,7 +9751,2141 @@ def admin_page():
     # The script has its own placeholders: the page's .replace chain above fills only body.
     js = (js.replace('__BATCH__', str(APPLY_BATCH))
             .replace('__STOP__', safe_json(name_stop_text(name_stop()) if name_stop() else '')))
-    return css + body + js
+    return css + body + js + GX_CSS + GX_JS
+
+
+# ---------------------------------------------------------------- texting groups (1.1.0)
+# Admin tools > Groups: every texting group on TouchPoint's SMS Management, by
+# the ministry it belongs to, how much it is used (last 90 days, from
+# TouchPoint's own records), and who is on it.
+# TouchPoint has no Python way to change who is on a texting group, so the
+# browser presses SMS Management's own links (UserAdd, UserRemove,
+# ReceiveNotificationsChanged, DisableChanged, GroupCreate, NumberAdd) as the
+# signed-in admin, then reads the groups back with gx_data. Nothing here runs
+# on a schedule. One request when the page opens; the browser draws the rest.
+# TouchPoint's AddRole gives a role to a person's FIRST login, and makes a login
+# for someone who has none, so SendSMS is only given to people with exactly one.
+GX_STORE = 'TPxi_TextingGroups'   # {group id: {'min': ministry, 'list': {...}}, '_units': {...}}
+GX_DAYS = 90
+GX_CAN = ("CASE WHEN EXISTS (SELECT 1 FROM UserRole ur JOIN Roles rl ON rl.RoleId = ur.RoleId "
+          "AND rl.RoleName = 'SendSMS' WHERE ur.UserId = u.UserId) THEN 1 ELSE 0 END")
+GX_ALIVE = "p.IsDeceased = 0 AND ISNULL(p.ArchivedFlag, 0) = 0"
+GX_LIVE_OM = "ISNULL(om.Pending, 0) = 0 AND (om.InactiveDate IS NULL OR om.InactiveDate > GETDATE())"
+GX_ACTIONS = set(['gx_data', 'gx_tree', 'gx_orgs', 'gx_people', 'gx_role', 'gx_meta', 'gx_list', 'gx_log', 'gx_twnums', 'gx_pref',
+                  'gx_pbtunits', 'gx_check'])
+
+
+def gx_store():
+    d = load_json_content(GX_STORE, {})
+    return d if isinstance(d, dict) else {}
+
+
+def gx_put(d):
+    model.WriteContentText(GX_STORE, safe_json(d), "")
+
+
+def gx_ids(s, cap=5000):
+    return [int(x) for x in re.findall(r'\d+', s or '')][:cap]
+
+
+def gx_top1(sql):
+    try:
+        return q.QuerySqlTop1(sql)
+    except Exception:
+        return None
+
+
+def gx_group(gid):
+    r = gx_top1("SELECT ID, Name FROM SMSGroups WHERE ID = %d AND ISNULL(IsDeleted, 0) = 0" % int(gid))
+    if not r:
+        raise Exception('That texting group is not on SMS Management any more. Reload the page.')
+    return r
+
+
+def gx_orgs_sql(lst):
+    """The active involvements a list covers, as a SELECT of ids: picked
+    involvements, else a whole division, else a whole program."""
+    if lst.get('orgs'):
+        part = "o.OrganizationId IN (%s)" % sql_ints(lst.get('orgs')[:500])
+    elif lst.get('div'):
+        part = "o.OrganizationId IN (SELECT OrgId FROM DivOrg WHERE DivId = %d)" % int(lst['div'])
+    elif lst.get('prog'):
+        pg = int(lst['prog'])
+        part = ("o.OrganizationId IN (SELECT dv.OrgId FROM DivOrg dv JOIN Division d ON d.Id = dv.DivId "
+                "WHERE d.ProgId = %d OR d.Id IN (SELECT DivId FROM ProgDiv WHERE ProgId = %d))" % (pg, pg))
+    else:
+        return None
+    return "SELECT o.OrganizationId FROM Organizations o WHERE o.OrganizationStatusId = 30 AND " + part
+
+
+def gx_tag_ok(tag):
+    """A tag the signed-in person may use: their own, or shared with them."""
+    return gx_top1("SELECT t.Id FROM Tag t WHERE t.Id = %d AND (t.PeopleId = %d OR t.Id IN "
+                   "(SELECT TagId FROM TagShare WHERE PeopleId = %d))" % (int(tag), int(ME), int(ME))) is not None
+
+
+def gx_list_pids(lst):
+    """The living people a saved list stands for today."""
+    if not isinstance(lst, dict):
+        return []
+    if lst.get('kind') == 'tag':
+        sql = ("SELECT DISTINCT tp.PeopleId FROM TagPerson tp JOIN People p ON p.PeopleId = tp.PeopleId "
+               "WHERE tp.Id = %d AND %s" % (int(lst.get('tag') or 0), GX_ALIVE))
+    else:
+        orgs = gx_orgs_sql(lst)
+        if not orgs:
+            return []
+        mt = [int(x) for x in (lst.get('mt') or [])]
+        sql = ("SELECT DISTINCT om.PeopleId FROM OrganizationMembers om JOIN People p ON p.PeopleId = om.PeopleId "
+               "WHERE om.OrganizationId IN (%s) AND %s AND %s%s"
+               % (orgs, GX_LIVE_OM, GX_ALIVE, (" AND om.MemberTypeId IN (%s)" % sql_ints(mt)) if mt else ''))
+    return [r.PeopleId for r in q.QuerySql(sql)]
+
+
+def gx_people_info(pids):
+    """Names and every TouchPoint login for these people, by PeopleId."""
+    pids = sorted(set(int(p) for p in pids if p))
+    out = {}
+    for i in range(0, len(pids), 800):
+        chunk = sql_ints(pids[i:i + 800])
+        for r in q.QuerySql("SELECT p.PeopleId, p.Name, p.LastName, CASE WHEN %s THEN 0 ELSE 1 END Gone "
+                            "FROM People p WHERE p.PeopleId IN (%s)" % (GX_ALIVE, chunk)):
+            out[r.PeopleId] = {'pid': r.PeopleId, 'name': r.Name or '', 'last': r.LastName or '', 'gone': r.Gone, 'logins': []}
+        for r in q.QuerySql("SELECT u.UserId, u.PeopleId, u.Username, "
+                            "CONVERT(varchar(19), ISNULL(u.LastActivityDate, u.LastLoginDate), 120) LastAct, "
+                            "CAST(ISNULL(u.IsLockedOut, 0) AS int) Locked, CAST(ISNULL(u.IsApproved, 1) AS int) Ok, "
+                            "%s CanText FROM Users u WHERE u.PeopleId IN (%s) ORDER BY u.UserId" % (GX_CAN, chunk)):
+            if r.PeopleId in out:
+                out[r.PeopleId]['logins'].append({'u': r.UserId, 'un': r.Username or '', 'last': r.LastAct or '',
+                                                   'locked': r.Locked, 'ok': r.Ok, 'can': r.CanText})
+    return out
+
+
+def gx_units(groups, st):
+    """PoweredByText division names, asked of PoweredByText at most once a day."""
+    units = st.get('_units') or {}
+    want = set(g['div'] for g in groups if g['pbt'] and g['div'])
+    today = datetime.datetime.now().strftime('%Y-%m-%d')
+    if not want or want.issubset(set(units.keys())) or st.get('_unitsDay') == today or not pbt_configured():
+        return units
+    try:
+        units = dict((unicode(u.get('id') or '').lower(), unicode(u.get('name') or '')) for u in pbt_pages('/orgunit'))
+    except Exception:
+        pass
+    st['_units'], st['_unitsDay'] = units, today
+    gx_put(st)
+    return units
+
+
+def gx_data():
+    """Everything the Groups page shows, in one answer."""
+    st = gx_store()
+    groups = []
+    for r in q.QuerySql("SELECT g.ID, g.Name, ISNULL(g.Description, '') Descr, ISNULL(g.GroupType, '') GType, "
+                        "LOWER(ISNULL(g.ExternalId, '')) Ext, LOWER(ISNULL(g.ExternalId2, '')) Div, "
+                        "CAST(ISNULL(g.SystemFlag, 0) AS int) Sys, CAST(ISNULL(g.OneTimeCodeFlag, 0) AS int) Otm, "
+                        "CAST(ISNULL(g.IsDisabled, 0) AS int) IsOff, "
+                        "(SELECT STRING_AGG(CAST(n.ID AS varchar(12)) + ':' + ISNULL(n.Number, ''), '|') FROM SMSNumbers n WHERE n.GroupID = g.ID) Nums "
+                        "FROM SMSGroups g WHERE ISNULL(g.IsDeleted, 0) = 0"):
+        meta = st.get(unicode(r.ID)) or {}
+        num_ids = []   # [SMSNumbers row id, number]: Remove needs the row
+        for x in (r.Nums or '').split('|'):
+            nid, _, num = x.partition(':')
+            if nid.isdigit() and num:
+                num_ids.append([int(nid), num])
+        groups.append({'id': r.ID, 'name': r.Name or '', 'desc': r.Descr or '', 'pbt': 1 if r.GType == 'PoweredByText' else 0,
+                       # Disabled only means something on a PoweredByText group:
+                       # TouchPoint ignores it on Twilio groups (SmsHelper.GetAvailableLists).
+                       'ext': r.Ext or '', 'div': r.Div or '', 'sys': r.Sys, 'otm': r.Otm,
+                       'off': r.IsOff if r.GType == 'PoweredByText' else 0,
+                       'nums': [p[1] for p in num_ids], 'numIds': num_ids, 'min': meta.get('min') or '',
+                       'list': meta.get('list') or None})
+    # LEFT JOIN: a row whose login was deleted still shows, so it can be taken off.
+    members = [{'row': r.Id, 'g': r.GroupID, 'u': r.UserID, 'pid': r.PeopleId or 0, 'alerts': r.Alerts}
+               for r in q.QuerySql("SELECT m.Id, m.GroupID, m.UserID, u.PeopleId, "
+                                   "CASE WHEN m.ReceiveNotifications = 1 THEN 1 ELSE 0 END Alerts "
+                                   "FROM SMSGroupMembers m JOIN SMSGroups g ON g.ID = m.GroupID AND ISNULL(g.IsDeleted, 0) = 0 "
+                                   "LEFT JOIN Users u ON u.UserId = m.UserID")]
+    # Usage, by when a text went out (a scheduled text counts once it is sent).
+    when = "ISNULL(SendAt, Created)"
+    window = ("Created >= DATEADD(day, -%d, GETDATE()) AND %s >= DATEADD(day, -%d, GETDATE()) AND %s <= GETDATE()"
+              % (GX_DAYS + 30, when, GX_DAYS, when))
+    usage = {}
+
+    def use(gid):
+        return usage.setdefault(unicode(gid), {'sends': 0, 'texts': 0, 'last': '', 'replies': 0, 'lastIn': '',
+                                               'subs': 0, 'out': 0, 'ever': ''})
+    for r in q.QuerySql("SELECT SendGroupID G, COUNT(*) N, SUM(ISNULL(SentSMS, 0)) T, MAX(CONVERT(varchar(19), %s, 120)) L "
+                        "FROM SMSList WITH (NOLOCK) WHERE %s AND SendGroupID IS NOT NULL GROUP BY SendGroupID" % (when, window)):
+        x = use(r.G)
+        x['sends'], x['texts'], x['last'] = r.N, r.T or 0, r.L or ''
+    for r in q.QuerySql("SELECT ToGroupId G, COUNT(*) N, MAX(CONVERT(varchar(19), DateReceived, 120)) L FROM SmsReceived WITH (NOLOCK) "
+                        "WHERE DateReceived >= DATEADD(day, -%d, GETDATE()) AND ToGroupId IS NOT NULL GROUP BY ToGroupId" % GX_DAYS):
+        x = use(r.G)
+        x['replies'], x['lastIn'] = r.N, r.L or ''
+    for r in q.QuerySql("SELECT FromGroup G, SUM(CASE WHEN IsSubscribed = 1 THEN 1 ELSE 0 END) S, "
+                        "SUM(CASE WHEN IsOptedOut = 1 THEN 1 ELSE 0 END) O FROM SMSGroupSubscriptions WITH (NOLOCK) "
+                        "WHERE FromGroup IS NOT NULL GROUP BY FromGroup"):
+        x = use(r.G)
+        x['subs'], x['out'] = r.S or 0, r.O or 0
+    for r in q.QuerySql("SELECT SendGroupID G, MAX(CONVERT(varchar(19), %s, 120)) L FROM SMSList WITH (NOLOCK) "
+                        "WHERE SendGroupID IS NOT NULL AND %s <= GETDATE() GROUP BY SendGroupID" % (when, when)):
+        use(r.G)['ever'] = r.L or ''
+    sent = [[r.G, r.P or 0, r.N] for r in q.QuerySql(
+        "SELECT SendGroupID G, SenderID P, COUNT(*) N FROM SMSList WITH (NOLOCK) WHERE %s "
+        "AND SendGroupID IS NOT NULL GROUP BY SendGroupID, SenderID" % window)]
+    # The people each saved list stands for today, and everyone the page may name.
+    lists, want = {}, set(m['pid'] for m in members if m['pid'])
+    for g in groups:
+        if g['list']:
+            try:
+                pids = gx_list_pids(g['list'])
+            except Exception:
+                pids = None
+            lists[unicode(g['id'])] = pids
+            want.update(pids or [])
+            want.update(g['list'].get('always') or [])
+            want.update(g['list'].get('never') or [])
+    for r in q.QuerySql("SELECT DISTINCT u.PeopleId FROM UserRole ur JOIN Roles rl ON rl.RoleId = ur.RoleId "
+                        "AND rl.RoleName = 'SendSMS' JOIN Users u ON u.UserId = ur.UserId"):
+        want.add(r.PeopleId)
+    auto = gx_top1("SELECT TOP 1 PeopleId FROM Users WHERE Username = 'Admin'")
+    return {'success': True, 'groups': groups, 'members': members, 'people': gx_people_info(want),
+            'usage': usage, 'sent': sent, 'lists': lists, 'units': gx_units(groups, st),
+            'progs': [[r.Id, r.Name or ''] for r in q.QuerySql("SELECT Id, Name FROM Program ORDER BY Name")],
+            'auto': (auto.PeopleId if auto else 1) or 1, 'me': int(ME or 0), 'days': GX_DAYS,
+            'defaultSort': st.get('_sort') if st.get('_sort') in ('name', 'min') else 'name',
+            'now': datetime.datetime.now().strftime(TS),
+            'pbt': 1 if pbt_configured() else 0, 'tw': 1 if twilio_configured() else 0}
+
+
+def gx_tree():
+    """Programs, divisions and my tags, for picking where people come from."""
+    pd = {}
+    for r in q.QuerySql("SELECT DivId, ProgId FROM ProgDiv"):
+        pd.setdefault(r.DivId, set()).add(r.ProgId)
+    divs = []
+    for r in q.QuerySql("SELECT d.Id, d.Name, d.ProgId, (SELECT COUNT(*) FROM DivOrg dv JOIN Organizations o "
+                        "ON o.OrganizationId = dv.OrgId AND o.OrganizationStatusId = 30 WHERE dv.DivId = d.Id) N "
+                        "FROM Division d ORDER BY d.Name"):
+        if r.N:
+            progs = pd.get(r.Id, set()) | set([r.ProgId] if r.ProgId else [])
+            divs.append({'id': r.Id, 'name': r.Name or '', 'progs': sorted(progs), 'n': r.N})
+    used = set(p for d in divs for p in d['progs'])
+    progs = [{'id': r.Id, 'name': r.Name or ''} for r in q.QuerySql("SELECT Id, Name FROM Program ORDER BY Name") if r.Id in used]
+    tags = [{'id': r.Id, 'name': r.Name or '', 'n': r.N, 'mine': r.Mine} for r in q.QuerySql(
+        "SELECT t.Id, t.Name, CASE WHEN t.PeopleId = %d THEN 1 ELSE 0 END Mine, "
+        "(SELECT COUNT(*) FROM TagPerson tp WHERE tp.Id = t.Id) N FROM Tag t WHERE t.TypeId = 1 "
+        "AND (t.PeopleId = %d OR t.Id IN (SELECT TagId FROM TagShare WHERE PeopleId = %d)) ORDER BY t.Name"
+        % (int(ME), int(ME), int(ME)))]
+    return {'success': True, 'progs': progs, 'divs': divs, 'tags': [t for t in tags if t['n']]}
+
+
+def gx_orgs():
+    """The active involvements in a division or program, with how many are in each."""
+    lst = {'div': int(_param('div') or 0)} if _param('div') else {'prog': int(_param('prog') or 0)}
+    sql = gx_orgs_sql(lst)
+    if not sql:
+        raise Exception('Pick a program or a division.')
+    rows = q.QuerySql("SELECT TOP 1000 o.OrganizationId, o.OrganizationName, (SELECT COUNT(*) FROM OrganizationMembers om "
+                      "WHERE om.OrganizationId = o.OrganizationId AND %s) N FROM Organizations o "
+                      "WHERE o.OrganizationId IN (%s) ORDER BY o.OrganizationName" % (GX_LIVE_OM, sql))
+    return {'success': True, 'orgs': [{'id': r.OrganizationId, 'name': r.OrganizationName or '', 'n': r.N} for r in rows]}
+
+
+def gx_like(w):
+    return w.replace("'", "''").replace('[', '[[]').replace('%', '[%]').replace('_', '[_]')
+
+
+def gx_people():
+    """People from a name search, a tag, or involvements, with their logins.
+    Rows are [PeopleId, member type id, member type, involvement]."""
+    kind, rows = _param('kind'), []
+    if kind == 'search':
+        words = [w for w in re.split(r'\s+', _param('q')) if w][:4]
+        if not words:
+            raise Exception('Type a name.')
+        cond = ' AND '.join("(p.Name LIKE '%%%s%%' OR p.NickName LIKE '%%%s%%' OR p.LastName LIKE '%%%s%%')"
+                            % ((gx_like(w),) * 3) for w in words)
+        for r in q.QuerySql("SELECT TOP 40 p.PeopleId FROM People p WHERE %s AND %s ORDER BY p.LastName, p.Name" % (GX_ALIVE, cond)):
+            rows.append([r.PeopleId, 0, '', ''])
+    elif kind == 'tag':
+        tag = int(_param('tag') or 0)
+        if not gx_tag_ok(tag):
+            raise Exception('That tag is not yours or shared with you.')
+        for r in q.QuerySql("SELECT TOP 2000 tp.PeopleId FROM TagPerson tp JOIN People p ON p.PeopleId = tp.PeopleId "
+                            "WHERE tp.Id = %d AND %s" % (tag, GX_ALIVE)):
+            rows.append([r.PeopleId, 0, '', ''])
+    elif kind == 'orgs':
+        orgs = gx_orgs_sql({'orgs': gx_ids(_param('orgs'), 500), 'div': int(_param('div') or 0), 'prog': int(_param('prog') or 0)})
+        if not orgs:
+            raise Exception('Pick a program, a division or involvements.')
+        for r in q.QuerySql("SELECT TOP 3000 om.PeopleId, om.MemberTypeId, ISNULL(mt.Description, '') MT, o.OrganizationName "
+                            "FROM OrganizationMembers om JOIN Organizations o ON o.OrganizationId = om.OrganizationId "
+                            "JOIN People p ON p.PeopleId = om.PeopleId LEFT JOIN lookup.MemberType mt ON mt.Id = om.MemberTypeId "
+                            "WHERE om.OrganizationId IN (%s) AND %s AND %s ORDER BY o.OrganizationName"
+                            % (orgs, GX_LIVE_OM, GX_ALIVE)):
+            rows.append([r.PeopleId, r.MemberTypeId or 0, r.MT, r.OrganizationName or ''])
+    else:
+        raise Exception('Unknown list.')
+    return {'success': True, 'rows': rows, 'people': gx_people_info([x[0] for x in rows])}
+
+
+def gx_role_off():
+    """Take SendSMS away from people taken off their last texting group, when
+    the admin ticks the box. Only people with exactly one login (RemoveRole,
+    like AddRole, changes a person's FIRST login), never the Admin login, and
+    only if the login is on no texting group now. SendSMS also lets someone
+    send app notifications and announcements; the page says so."""
+    out, taken = [], []
+    for pid in gx_ids(_param('pids'), 50):
+        logins = q.QuerySql("SELECT u.UserId, u.Username, %s CanText FROM Users u WHERE u.PeopleId = %d" % (GX_CAN, pid))
+        if len(logins) != 1:
+            out.append({'pid': pid, 'ok': False, 'msg': 'has no TouchPoint login' if not logins else
+                        'has %d logins, so take SendSMS from the right one in TouchPoint' % len(logins)})
+            continue
+        lg = logins[0]
+        if (lg.Username or '').strip().lower() == 'admin':
+            out.append({'pid': pid, 'ok': False, 'msg': "is TouchPoint's Admin login, used for automatic texts"})
+            continue
+        if not lg.CanText:
+            out.append({'pid': pid, 'ok': True, 'msg': 'did not have SendSMS'})
+            continue
+        on = gx_top1("SELECT TOP 1 g.Name FROM SMSGroupMembers m JOIN SMSGroups g ON g.ID = m.GroupID "
+                     "WHERE m.UserID = %d AND ISNULL(g.IsDeleted, 0) = 0" % lg.UserId)
+        if on:
+            out.append({'pid': pid, 'ok': False, 'msg': 'is still on %s' % (on.Name or 'a texting group')})
+            continue
+        try:   # the same call TPxi_AccessAudit makes
+            model.RemoveRole("PeopleId=%d" % pid, 'SendSMS')
+        except Exception as e:
+            out.append({'pid': pid, 'ok': False, 'msg': 'TouchPoint said: %s' % unicode(e)[:160]})
+            continue
+        chk = gx_top1("SELECT %s CanText FROM Users u WHERE u.UserId = %d" % (GX_CAN, lg.UserId))
+        ok = bool(chk and not chk.CanText)
+        out.append({'pid': pid, 'ok': ok, 'msg': 'SendSMS taken away' if ok else 'TouchPoint did not take SendSMS away'})
+        if ok:
+            taken.append(lg.Username or str(pid))
+    if taken:
+        gx_write_log([{'group': 'SendSMS role', 'changes': ['SendSMS role: ' + u + ' -> ' for u in taken], 'ok': True}])
+    return {'success': True, 'results': out}
+
+
+def gx_role():
+    """Give SendSMS to people with exactly one TouchPoint login (or, with
+    off=1, take it away: gx_role_off)."""
+    if _param('off') == '1':
+        return gx_role_off()
+    out, given = [], []
+    for pid in gx_ids(_param('pids'), 200):
+        logins = q.QuerySql("SELECT u.UserId, u.Username, %s CanText FROM Users u WHERE u.PeopleId = %d" % (GX_CAN, pid))
+        if len(logins) != 1:
+            out.append({'pid': pid, 'ok': False, 'msg': 'has no TouchPoint login' if not logins else
+                        'has %d logins, so give SendSMS to the right one in TouchPoint' % len(logins)})
+            continue
+        if logins[0].CanText:
+            out.append({'pid': pid, 'ok': True, 'msg': 'already had SendSMS'})
+            continue
+        model.AddRole(str(pid), 'SendSMS')
+        chk = gx_top1("SELECT %s CanText FROM Users u WHERE u.UserId = %d" % (GX_CAN, logins[0].UserId))
+        ok = bool(chk and chk.CanText)
+        out.append({'pid': pid, 'ok': ok, 'msg': 'given SendSMS' if ok else 'TouchPoint did not save SendSMS'})
+        if ok:
+            given.append(logins[0].Username or str(pid))
+    if given:
+        gx_write_log([{'group': 'SendSMS role', 'changes': ['SendSMS role:  -> ' + u for u in given], 'ok': True}])
+    return {'success': True, 'results': out}
+
+
+def gx_meta():
+    """The ministry a group belongs to (TouchPoint has no place for it)."""
+    gid = int(_param('gid') or 0)
+    g = gx_group(gid)
+    st = gx_store()
+    m = st.get(unicode(gid)) or {}
+    was, m['min'] = m.get('min') or '', _param('min')[:80]
+    st[unicode(gid)] = m
+    gx_put(st)
+    if was != m['min']:
+        gx_write_log([{'group': g.Name, 'changes': ['Ministry: %s -> %s' % (was, m['min'])], 'ok': True}])
+    return {'success': True}
+
+
+def gx_list():
+    """The list a group follows (involvements or a tag), or none."""
+    gid = int(_param('gid') or 0)
+    g = gx_group(gid)
+    st = gx_store()
+    m = st.get(unicode(gid)) or {}
+    raw = _param('list')
+    if not raw:
+        m.pop('list', None)
+        what = 'none'
+    else:
+        d = json.loads(raw)
+        lst = {'label': unicode(d.get('label') or '')[:200]}
+        if d.get('kind') == 'tag':
+            if not gx_tag_ok(int(d.get('tag') or 0)):
+                raise Exception('That tag is not yours or shared with you.')
+            lst.update({'kind': 'tag', 'tag': int(d['tag'])})
+        elif d.get('kind') == 'orgs':
+            lst.update({'kind': 'orgs', 'orgs': [int(x) for x in (d.get('orgs') or [])][:500], 'div': int(d.get('div') or 0),
+                        'prog': int(d.get('prog') or 0), 'mt': [int(x) for x in (d.get('mt') or [])][:50]})
+            if not gx_orgs_sql(lst):
+                raise Exception('Pick a program, a division or involvements.')
+        else:
+            raise Exception('Unknown list.')
+        lst['always'] = [int(x) for x in (d.get('always') or [])][:300]
+        lst['never'] = [int(x) for x in (d.get('never') or [])][:300]
+        me = my_name()
+        lst['by'], lst['at'] = (me.Name if me else '') or '', now_str()
+        m['list'] = lst
+        what = lst['label'] or 'a list'
+    st[unicode(gid)] = m
+    gx_put(st)
+    gx_write_log([{'group': g.Name, 'changes': ['Follows: -> ' + what], 'ok': True}])
+    return {'success': True}
+
+
+def gx_write_log(entries):
+    """Into the same log as PoweredByText group changes (Admin tools > Changes)."""
+    log = load_json_content(GROUP_CHANGES_CONTENT, [])
+    me = my_name()
+    by = (me.Name if me else '') or model.UserName or ''
+    rows = [{'when': now_str(), 'by': by, 'pid': int(ME or 0), 'group': e.get('group') or '', 'was': None, 'o': '', 'g': '',
+             'changes': e.get('changes') or [], 'ok': bool(e.get('ok')), 'src': 'Groups'} for e in entries]
+    model.WriteContentText(GROUP_CHANGES_CONTENT, safe_json((rows + (log if isinstance(log, list) else []))[:300]), "")
+
+
+def gx_log():
+    """The browser changed groups through SMS Management and read them back;
+    record each change and whether it stuck."""
+    items = json.loads(_param('items') or '[]')
+    by_group = {}
+    for it in items[:400]:
+        if isinstance(it, dict):
+            by_group.setdefault(unicode(it.get('group') or ''), []).append(it)
+    gx_write_log([{'group': name, 'changes': [unicode(i.get('change') or '')[:300] for i in its],
+                   'ok': all(i.get('ok') for i in its)} for name, its in by_group.items()])
+    return {'success': True}
+
+
+def gx_twnums():
+    """The church's Twilio numbers, for a new Twilio group: which group uses
+    each, and whether texts sent to it reach TouchPoint. Read only."""
+    if not twilio_configured():
+        raise Exception('TwilioSID and TwilioToken are not filled in under TouchPoint Settings.')
+    sid, h = twilio_auth()
+    owned, _ = twilio_pages(TWILIO_API + '/Accounts/%s/IncomingPhoneNumbers.json?PageSize=1000' % sid, h, 'incoming_phone_numbers', 5)
+    used = {}
+    for r in q.QuerySql("SELECT n.Number, g.Name FROM SMSNumbers n JOIN SMSGroups g ON g.ID = n.GroupID WHERE ISNULL(g.IsDeleted, 0) = 0"):
+        used[digits10(r.Number)] = r.Name or ''
+    host = (model.Setting('DefaultHost', '') or '').split('//')[-1].strip('/').split('/')[0].lower()
+    hosts = [x for x in (host, tp_host()) if x]
+    out = []
+    for n in owned:
+        d = digits10(n.get('phone_number'))
+        url = (n.get('sms_url') or '').lower()
+        out.append({'num': d, 'name': n.get('friendly_name') or '', 'usedBy': used.get(d, ''),
+                    'replies': bool(url and (not hosts or url.split('//')[-1].split('/')[0] in hosts) and '/incomingsms' in url)})
+    out.sort(key=lambda x: (x['usedBy'] != '', x['num']))
+    return {'success': True, 'numbers': out}
+
+
+def gx_pref():
+    """How the Groups page opens, for every admin: by group name or grouped by ministry."""
+    sort = _param('sort')
+    if sort not in ('name', 'min'):
+        raise Exception('Unknown view.')
+    st = gx_store()
+    st['_sort'] = sort
+    gx_put(st)
+    gx_write_log([{'group': 'Groups page', 'changes': ['Opens sorted: -> ' + ('by group name' if sort == 'name' else 'grouped by ministry')], 'ok': True}])
+    return {'success': True}
+
+
+def gx_check():
+    """Read only, on request: which TouchPoint texting groups the texting
+    services no longer have. PoweredByText: each division's groups (TouchPoint's
+    nightly sync marks these "(Invalid Group)", but only when it runs).
+    Twilio: the numbers in the church's account (TouchPoint never checks).
+    A division or account that cannot be read, or lists nothing, marks
+    nothing: a group is only called gone when the service answered."""
+    out = {'success': True, 'pbt': False, 'tw': False, 'pbtGone': [], 'twGone': [], 'stale': [], 'notes': []}
+    nums = {}
+    for r in q.QuerySql("SELECT GroupID, Number FROM SMSNumbers"):
+        nums.setdefault(r.GroupID, []).append(r.Number or '')
+    rows = q.QuerySql("SELECT g.ID, ISNULL(g.Name, '') Name, ISNULL(g.GroupType, '') GType, LOWER(ISNULL(g.ExternalId, '')) Ext, "
+                      "LOWER(ISNULL(g.ExternalId2, '')) Div, ISNULL(g.ExternalId, '') ExtRaw, ISNULL(g.ExternalId2, '') DivRaw, "
+                      "CAST(ISNULL(g.SystemFlag, 0) AS int) Sys, "
+                      "CAST(ISNULL(g.OneTimeCodeFlag, 0) AS int) Otm FROM SMSGroups g WHERE ISNULL(g.IsDeleted, 0) = 0")
+    pbt_rows = [r for r in rows if r.GType == 'PoweredByText' and r.Ext and not r.Name.startswith('(Invalid Group)')]
+    if pbt_rows and pbt_configured():
+        have, read, failed, empty, why = set(), set(), 0, 0, ''
+        raw_div = dict((r.Div, r.DivRaw) for r in pbt_rows if r.Div)
+        for div in sorted(raw_div):
+            if not PBT_ID.match(raw_div[div]):
+                continue
+            try:
+                ids = [unicode(x.get('id') or '').lower() for x in pbt_pages('/orgunit/%s/groups' % raw_div[div])]
+            except Exception as e:
+                failed, why = failed + 1, why or unicode(e)[:160]
+                continue
+            if ids:
+                read.add(div)
+                have.update(ids)
+            else:
+                empty += 1
+        if failed:
+            out['notes'].append('%s could not be read (%s), so %s groups were not checked.'
+                                % ('A PoweredByText division' if failed == 1 else '%d PoweredByText divisions' % failed, why, 'its' if failed == 1 else 'their'))
+        if empty:
+            out['notes'].append('%s listed no groups, so %s groups were not checked.'
+                                % ('A PoweredByText division' if empty == 1 else '%d PoweredByText divisions' % empty, 'its' if empty == 1 else 'their'))
+        out['pbt'] = bool(read)
+        out['pbtGone'] = [r.ID for r in pbt_rows if r.Div in read and r.Ext not in have]
+        # Numbers: TouchPoint copies a PoweredByText group's numbers when it is
+        # linked, and its sync only fetches them again for a group with none.
+        # So when PoweredByText changes a division's numbers, groups keep the
+        # old ones and replies on the new number may not find their group.
+        # The division's numbers (one read) find the suspects; each suspect's
+        # own numbers (as TouchPoint reads them when linking) settle it.
+        dset = lambda xs: sorted(set(d for d in (digits10(n) for n in xs) if d))
+        unit_nums = None
+        if read:
+            try:
+                unit_nums = dict((unicode(u.get('id') or '').lower(), _strs((u.get('communicationCodes') or {}).get('commCode')))
+                                 for u in pbt_pages('/orgunit'))
+            except Exception as e:
+                out['notes'].append('PoweredByText did not list its divisions (%s), so numbers were not checked.' % unicode(e)[:160])
+        if unit_nums is not None:
+            asked, same = 0, {}   # same[div]: groups whose own numbers were the division's
+            for r in pbt_rows:
+                if r.Div not in read or r.Ext not in have:
+                    continue
+                tp, dv = dset(nums.get(r.ID, [])), dset(unit_nums.get(r.Div, []))
+                if not dv or tp == dv:
+                    continue
+                if same.get(r.Div, 0) >= 2:
+                    # Two groups here already had exactly the division's numbers.
+                    out['stale'].append({'gid': r.ID, 'want': unit_nums[r.Div]})
+                    continue
+                if asked >= 40:
+                    out['notes'].append('Only the first 40 groups with different numbers were checked; check again after refreshing them.')
+                    break
+                asked += 1
+                try:
+                    res = pbt_get(check_group_ids(r.DivRaw, r.ExtRaw) + '/communicationCode')
+                    want = _strs(res.get('data')) if not res.get('isError') else []
+                except Exception:
+                    continue
+                if want and dset(want) == dv:
+                    same[r.Div] = same.get(r.Div, 0) + 1
+                if want and dset(want) != tp:
+                    out['stale'].append({'gid': r.ID, 'want': want})
+    tw_rows = [r for r in rows if r.GType != 'PoweredByText' and not r.Sys and not r.Otm]
+    if tw_rows and twilio_configured():
+        try:
+            sid, h = twilio_auth()
+            owned, capped = twilio_pages(TWILIO_API + '/Accounts/%s/IncomingPhoneNumbers.json?PageSize=1000' % sid, h, 'incoming_phone_numbers', 5)
+            mine = set(digits10(n.get('phone_number')) for n in owned)
+            if mine and not capped:
+                out['tw'] = True
+                out['twGone'] = [r.ID for r in tw_rows if not any(digits10(n) in mine for n in nums.get(r.ID, []))]
+            else:
+                out['notes'].append('Twilio listed no numbers for this account, so Twilio groups were not checked.' if not mine
+                                    else 'Twilio listed more numbers than this check reads, so Twilio groups were not checked.')
+        except Exception as e:
+            out['notes'].append('Twilio could not be read (%s), so Twilio groups were not checked.' % unicode(e)[:160])
+    return out
+
+
+def gx_pbtunits():
+    """The PoweredByText divisions the signed-in admin may add a group in, by
+    their rights there (the same check grp_create makes): Account Admins any,
+    Division Admins their own."""
+    if not pbt_configured():
+        raise Exception('PoweredByText is not set up in TouchPoint.')
+    ed = group_editor()
+    if not ed['ok']:
+        return {'success': True, 'ok': False, 'reason': ed['reason'], 'units': []}
+    units = [{'id': unicode(u.get('id') or ''), 'name': unicode(u.get('name') or '')} for u in pbt_pages('/orgunit')]
+    units = [u for u in units if u['id'] and may_create(ed, u['id'])]
+    units.sort(key=lambda u: u['name'].lower())
+    return {'success': True, 'ok': bool(units), 'role': ed['role'], 'units': units,
+            'reason': '' if units else 'PoweredByText gives you no division to add groups in.'}
+
+
+def gx_post(action):
+    fn = {'gx_data': gx_data, 'gx_tree': gx_tree, 'gx_orgs': gx_orgs, 'gx_people': gx_people, 'gx_role': gx_role,
+          'gx_meta': gx_meta, 'gx_list': gx_list, 'gx_log': gx_log, 'gx_twnums': gx_twnums, 'gx_pref': gx_pref,
+          'gx_pbtunits': gx_pbtunits, 'gx_check': gx_check}[action]
+    t0 = datetime.datetime.now()
+    r = fn()
+    if isinstance(r, dict):   # the server's own time, logged by the browser
+        d = datetime.datetime.now() - t0
+        r['ms'] = int(d.seconds * 1000 + d.microseconds / 1000)
+    return r
+
+
+GX_CSS = """
+<style>
+#gx{font-size:14px;color:#1f2937}
+#gx h3{margin:0 0 4px;font-size:20px}
+#gx h4{margin:0;font-size:18px}
+#gx .gx-lede{margin:0 0 12px;color:#4b5563;max-width:78ch}
+#gx .gx-sub{color:#4b5563;font-size:13px}
+#gx .gx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#gx .gx-bar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:0 0 10px}
+#gx .gx-seg{display:inline-flex;background:#eef0f3;border-radius:9px;padding:3px;gap:2px}
+#gx .gx-seg button{border:0;background:transparent;border-radius:7px;padding:7px 12px;font:inherit;font-weight:600;color:#4b5563;cursor:pointer}
+#gx .gx-seg button[aria-pressed="true"]{background:#fff;color:#1f2937;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+#gx input[type=search],#gx input[type=text],#gx select{font:inherit;min-height:38px;padding:6px 10px;border:1px solid #d1d5db;border-radius:8px;background:#fff;box-sizing:border-box;max-width:100%}
+#gx .gx-q{flex:1 1 240px;min-width:0}
+#gx button.gx-pri{background:#1e3a5f;color:#fff;border:1px solid #1e3a5f;border-radius:8px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+#gx button.gx-sec{background:#fff;color:#1e3a5f;border:1px solid #c7d2e0;border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer}
+#gx button.gx-sm{padding:5px 9px;font-size:13px}
+#gx button.gx-danger{background:#fff;color:#9b2c1f;border:1px solid #e5b4b4;border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer}
+#gx button.gx-danger.solid{background:#9b2c1f;color:#fff;border-color:#9b2c1f}
+#gx .gx-del{border:1px solid #e5b4b4;background:#fff8f7;border-radius:10px;padding:12px}
+#gx .gx-del ul{margin:6px 0 10px;padding-left:20px;color:#374151;font-size:13.5px}
+#gx button:disabled{opacity:.55;cursor:default}
+#gx .gx-link{background:none;border:0;padding:0;color:#1e3a5f;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}
+#gx .gx-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+#gx .gx-chip{border:1px solid #d1d5db;background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;color:#374151;cursor:pointer}
+#gx .gx-chip[aria-pressed="true"]{background:#1f2937;border-color:#1f2937;color:#fff}
+#gx .gx-chip.warn{background:#fff7e0;border-color:#e8c25a;color:#6e4700}
+#gx .gx-chip.warn[aria-pressed="true"]{background:#6e4700;border-color:#6e4700;color:#fff}
+#gx .gx-chips .gx-chip{margin:0;line-height:1.3;vertical-align:middle;position:static;top:auto}
+#gx .gx-sort{margin-left:auto;display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;color:#4b5563;font-size:13px}
+#gx .gx-tip{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;background:#eef4fb;border:1px solid #c7d7ea;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:13.5px;color:#1f2937}
+#gx .gx-tip > div{flex:1 1 360px;min-width:0}
+#gx .gx-msg{margin:0 0 10px;padding:9px 12px;border-radius:8px;background:#e6edf6;color:#1e3a5f}
+#gx #gxmsg:empty{display:none}
+#gx #gxmsg.busy,#gx #gxmsg.stick{position:sticky;top:var(--gxtop,8px);z-index:6;box-shadow:0 2px 10px rgba(17,24,39,.15)}
+#gx .gx-row{scroll-margin-top:var(--gxrowtop,90px)}
+#gx .gx-palert{margin:6px 0 0 24px;font-size:13px;color:#374151}
+#gx .gx-offsec{margin:0 0 16px}
+#gx .gx-offhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 6px}
+#gx .gx-endacts{display:flex;flex-wrap:wrap;gap:8px}
+#gx .gx-numrow{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:4px 0}
+#gx .gx-ask ul{margin:6px 0 0 18px;padding:0}
+#gx .gx-pcard .gx-saving{display:block;margin:4px 0 0 24px;font-size:12px;color:#1e3a5f;font-weight:600}
+#gx .gx-msg.busy::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid #1e3a5f;border-right-color:transparent;border-radius:50%;animation:gxspin .8s linear infinite;vertical-align:-2px}
+@keyframes gxspin{to{transform:rotate(360deg)}}
+#gx .gx-msg .gx-prog{display:block;height:4px;background:#c7d2e0;border-radius:99px;margin-top:6px;overflow:hidden}
+#gx .gx-msg .gx-prog i{display:block;height:100%;background:#1e3a5f;transition:width .3s}
+@media (prefers-reduced-motion:reduce){#gx .gx-msg.busy::before{animation:none}#gx .gx-msg .gx-prog i{transition:none}}
+#gx tr.gx-pend td{background:#f3f6fa;color:#4b5563}
+#gx .gx-msg.bad{background:#fdecea;color:#9b2c1f}
+#gx .gx-msg:empty{display:none}
+#gx .gx-list{background:#fff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden}
+#gx .gx-row{border-bottom:1px solid #eef0f3}
+#gx .gx-row:last-child{border-bottom:0}
+#gx .gx-rowbtn{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;width:100%;text-align:left;background:#fff;border:0;padding:11px 14px;font:inherit;color:inherit;cursor:pointer;box-sizing:border-box}
+#gx .gx-rowbtn:hover{background:#f9fafb}
+#gx .gx-row.on>.gx-rowbtn{background:#f3f6fa;box-shadow:inset 3px 0 0 #1e3a5f}
+#gx .gx-rowbtn.gx-flash{animation:gxflash 2.4s ease-out}
+@keyframes gxflash{0%,30%{background:#fff3c4;box-shadow:inset 0 0 0 2px #f59e0b}100%{background:#fff;box-shadow:inset 0 0 0 2px rgba(245,158,11,0)}}
+@media (prefers-reduced-motion:reduce){#gx .gx-rowbtn.gx-flash{animation:none;background:#fff3c4;box-shadow:inset 0 0 0 2px #f59e0b}}
+#gx .gx-rowhead{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 14px;background:#f6f7f9;font-size:12px;font-weight:700;color:#6b7280;letter-spacing:.03em}
+#gx .gx-c1{flex:1 1 220px;min-width:0;display:flex;flex-direction:column}
+#gx .gx-c2{flex:1 1 200px;min-width:0;display:flex;flex-direction:column}
+#gx .gx-c3{flex:0 0 80px;color:#374151}
+#gx .gx-c4{flex:1 1 180px;min-width:0;display:flex;flex-wrap:wrap;gap:5px;align-items:flex-start}
+#gx small{color:#6b7280;font-size:12.5px}
+#gx .gx-red{color:#9b2c1f}
+#gx .gx-pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:#eef0f3;color:#374151}
+#gx .gx-pill.ok{background:#e3f4e8;color:#17663a}
+#gx .gx-pill.warn{background:#fff3d6;color:#6e4700}
+#gx .gx-pill.bad{background:#fdecea;color:#9b2c1f}
+#gx .gx-panel{padding:12px 14px 14px 17px;background:#fbfcfe;border-top:1px solid #eef0f3;display:flex;flex-direction:column;gap:12px}
+#gx .gx-ph{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-start;justify-content:space-between}
+#gx .gx-acts{display:flex;flex-wrap:wrap;gap:6px}
+#gx .gx-box{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px}
+#gx .gx-box.warn{border-color:#e8c25a;background:#fffbf0}
+#gx .gx-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0}
+#gx .gx-tile{background:#f6f7f9;border-radius:8px;padding:8px 10px}
+#gx .gx-tile b{display:block;font-size:19px}
+#gx .gx-bars{display:flex;flex-direction:column;gap:5px;max-width:600px}
+#gx .gx-barrow{display:flex;align-items:center;gap:8px;font-size:13px}
+#gx .gx-barrow span:first-child{flex:0 0 180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gx .gx-track{flex:1;height:7px;background:#eef0f3;border-radius:99px;overflow:hidden}
+#gx .gx-track i{display:block;height:100%;background:#1e3a5f;border-radius:99px}
+#gx .gx-track i.auto{background:#9ca3af}
+#gx .gx-tw{overflow-x:auto;border:1px solid #e5e7eb;border-radius:10px;background:#fff}
+#txapp #pbt #gx table.gx-t{display:table;width:100%;border-collapse:collapse;font-size:13.5px;margin:0}
+#txapp #pbt #gx table.gx-t th{text-align:left;font-size:12px;color:#6b7280;font-weight:700;padding:8px 10px;background:#f6f7f9;white-space:nowrap;border:0}
+#txapp #pbt #gx table.gx-t td{padding:8px 10px;border:0;border-top:1px solid #eef0f3;vertical-align:top;min-width:0}
+#txapp #pbt #gx table.gx-t td:nth-child(1){min-width:170px}
+#gx tr.warn td{background:#fffbf0}
+#gx tr.bad td{background:#fff6f6}
+#gx .gx-note{display:block;font-size:12.5px;font-weight:600;margin-top:3px;color:#4b5563}
+#gx .gx-note.warn{color:#6e4700}
+#gx .gx-note.bad{color:#9b2c1f}
+#gx .gx-mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+#gx .gx-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+#gx .gx-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+#gx .gx-tabs button{border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;color:#374151;cursor:pointer}
+#gx .gx-tabs button[aria-pressed="true"]{border:2px solid #1e3a5f;background:#e6edf6;color:#1e3a5f;padding:6px 11px}
+#gx .gx-form{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:flex-end}
+#gx .gx-form label{display:flex;flex-direction:column;gap:3px;font-weight:600;font-size:13px;min-width:0}
+#gx .gx-orgs{max-height:260px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:6px 10px;background:#fff;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:2px 12px}
+#gx .gx-orgs label,#gx .gx-check{display:flex;gap:7px;align-items:flex-start;font-weight:400;font-size:13.5px;cursor:pointer}
+#gx .gx-form label.gx-check{flex-direction:row;font-weight:400;font-size:13.5px}
+#gx .gx-mts{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+#gx .gx-mts label{display:inline-flex;gap:6px;align-items:center;border:1px solid #d1d5db;border-radius:99px;padding:5px 11px;font-size:13px;cursor:pointer;background:#fff}
+#gx .gx-save{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#1f2937;color:#fff;border-radius:10px;padding:11px 14px;position:sticky;bottom:8px;z-index:3}
+#gx .gx-save .gx-sub{color:#d1d5db}
+#gx .gx-save button.gx-pri{background:#fff;color:#1f2937;border-color:#fff}
+#gx .gx-save button.gx-sec{background:transparent;color:#fff;border-color:#6b7280}
+#gx .gx-pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+#gx .gx-pcard{border:1px solid #e5e7eb;border-radius:9px;padding:9px 11px;background:#fff}
+#gx .gx-pcard.chg{border:2px solid #1e3a5f;background:#f3f6fa;padding:8px 10px}
+#gx .gx-hits{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-width:560px}
+#gx .gx-hit{text-align:left;border:1px solid #e5e7eb;background:#fff;color:#1f2937;border-radius:8px;padding:8px 10px;font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+#gx .gx-hit b{color:#1f2937}
+#gx details.gx-none{margin-top:14px}
+#gx details.gx-none summary{cursor:pointer;font-weight:600;color:#374151}
+#gx .gx-hit:hover{background:#f3f6fa}
+@media (max-width:820px){#gx .gx-sort{margin-left:0}#gx .gx-barrow span:first-child{flex-basis:120px}#gx .gx-c3{flex-basis:auto}}
+</style>"""
+
+# Raw string: the JavaScript arrives exactly as written. ASCII only; other
+# characters are written as \\u escapes inside the JavaScript strings.
+GX_JS = r"""
+<script>
+(function(){
+  var root = document.getElementById('gx');
+  if (!root) return;
+  var base = location.pathname.replace('/PyScript/', '/PyScriptForm/');
+  var D = null, loading = false, running = false, waiters = [];
+  var S = {view: 'groups', filter: 'all', sort: 'name', q: '', open: 0, msg: '', bad: false, minEdit: 0,
+           sheet: null, step: 0, newg: null, pp: null, tree: null, pendingSheet: 0, opts: {give: true, alerts: true}};
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var DOT = ' · ', enc = encodeURIComponent;
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+  function n0(n){ return String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function plural(n, one, many){ return n0(n) + ' ' + (n == 1 ? one : (many || one + 's')); }
+  function phone(s){ var d = String(s || '').replace(/\D/g, ''); if (d.length == 11 && d.charAt(0) == '1') d = d.slice(1);
+    return d.length == 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : String(s || ''); }
+  function joinAnd(a){ return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function cap(s){ s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function val(id){ var e = document.getElementById(id); return e ? e.value.trim() : ''; }
+  function say(m, bad){ S.msg = m || ''; S.bad = !!bad; drawMsg(); return false; }
+
+  function post(data, cb){
+    var x = new XMLHttpRequest(), t0 = Date.now();
+    x.open('POST', base, true);
+    x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+    x.timeout = 60000;
+    x.onload = function(){ var r; try { r = JSON.parse(x.responseText); } catch(e) { r = {success: false, message: 'TouchPoint sent an answer this page could not read.'}; }
+      try { console.debug('[TPxi Groups] ' + data.action + ' ' + (Date.now() - t0) + ' ms' + (r && r.ms != null ? ' (TouchPoint ' + r.ms + ' ms)' : '')); } catch(e) {}
+      cb(r); };
+    x.onerror = function(){ cb({success: false, message: 'Could not reach TouchPoint. Check the connection and try again.'}); };
+    x.ontimeout = function(){ cb({success: false, message: 'TouchPoint took too long to answer. Try again.'}); };
+    x.send(Object.keys(data).map(function(k){ return k + '=' + enc(data[k]); }).join('&'));
+  }
+  // SMS Management's own links, pressed as the signed-in admin. They answer
+  // by sending the browser back to SMS Management; that is not followed.
+  // Each press has a time limit, so a hung SMS Management can't leave the
+  // page stuck working; a press that runs out counts as not done, and the
+  // read-back says so.
+  function tp(path, body){
+    try {
+      var ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(function(){ if (ctl) ctl.abort(); }, 30000);
+      var p = fetch(path, {method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'manual', signal: ctl ? ctl.signal : undefined,
+        headers: body ? {'Content-Type': 'application/x-www-form-urlencoded'} : {}, body: body || undefined})
+        .then(function(r){ clearTimeout(timer); return r.type == 'opaqueredirect' || (r.status >= 200 && r.status < 400); },
+              function(){ clearTimeout(timer); return false; });
+      return Promise.race([p, new Promise(function(res){ setTimeout(function(){ res(false); }, 31000); })]);
+    } catch(e) { return Promise.resolve(false); }
+  }
+
+  // ---- data
+  function load(after){
+    if (after) waiters.push(after);
+    if (loading) return;
+    loading = true;
+    post({action: 'gx_data'}, function(r){
+      loading = false;
+      var ws = waiters; waiters = [];
+      if (r.success) { D = r; index(); if (!S.sortChosen) S.sort = D.defaultSort || 'name'; }
+      else { S.msg = r.message || 'Could not load the texting groups.'; S.bad = true; }
+      if (!D) { root.innerHTML = '<div class="gx-msg bad">' + esc(S.msg) + '</div>'; return; }
+      ws.forEach(function(f){ try { f(); } catch(e) { try { console.error(e); } catch(x) {} } });
+      draw();
+    });
+  }
+  function index(){
+    D.byId = {}; D.groups.forEach(function(g){ D.byId[g.id] = g; });
+    D.mem = {}; D.members.forEach(function(m){ (D.mem[m.g] = D.mem[m.g] || []).push(m); });
+    D.login = {};
+    Object.keys(D.people).forEach(function(k){ var p = D.people[k]; p.logins.forEach(function(l){ l.pid = p.pid; D.login[l.u] = l; }); });
+    D.sentBy = {};
+    D.sent.forEach(function(s){ var o = D.sentBy[s[0]] = D.sentBy[s[0]] || {}; o[s[1]] = (o[s[1]] || 0) + s[2]; });
+    D.issues = issues();
+  }
+  function P(pid){ return D.people[String(pid)] || null; }
+  function G(gid){ return D.byId[gid] || null; }
+  function mems(g){ return (g && D.mem[g.id]) || []; }
+  function pidsOn(g){ var seen = {}, out = []; mems(g).forEach(function(m){ if (m.pid && !seen[m.pid]) { seen[m.pid] = 1; out.push(m.pid); } }); return out; }
+
+  // ---- dates and logins
+  function dt(s){ var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  function ago(s){ var d = dt(s), n = dt(D.now); return d && n ? Math.round((n - d) / 86400000) : null; }
+  function when(s){ var d = dt(s); if (!d) return 'never'; var a = ago(s);
+    if (a <= 0) return 'today'; if (a == 1) return 'yesterday';
+    return MON[d.getMonth()] + ' ' + (a < 300 ? d.getDate() : d.getFullYear()); }
+  function lastSeen(l){ return l && l.last ? 'signed in ' + when(l.last) : 'never signed in'; }
+  function staleWhy(l){
+    if (!l) return 'This login no longer exists in TouchPoint.';
+    if (l.locked) return 'This login is locked.';
+    if (!l.ok) return 'This login is not approved.';
+    var a = ago(l.last);
+    if (a == null) return 'Nobody has signed in with this login.';
+    return a > 365 ? 'Not signed in for over a year.' : ''; }
+  function rank(l){ return (l.locked || !l.ok ? '0' : '1') + (l.last || ''); }
+  function best(p){ var ls = ((p && p.logins) || []).slice(); ls.sort(function(a, b){ return rank(b).localeCompare(rank(a)); }); return ls[0] || null; }
+  function who(p, l){ return (p ? p.name : 'Someone') + (l ? ' (' + l.un + ')' : ''); }
+
+  // ---- groups
+  // TouchPoint's own groups: sign-in codes (OTM), and the groups PoweredByText
+  // calls TouchPoint SYSTEM and TouchPoint OTM (a church's System flag can sit
+  // on an ordinary ministry group, which stays manageable here).
+  function sysName(g){ return /^TouchPoint (SYSTEM|OTM)$/i.test(g.name); }
+  function invalid(g){ return /^\(Invalid Group\)/i.test(g.name); }
+  function own(g){ return !!(g.otm || sysName(g)); }
+  // Two TouchPoint groups linked to one PoweredByText group. The one kept has
+  // the numbers (a reply that comes with a number only reaches that one),
+  // then is turned on, has people, has history; the rest are extra copies.
+  // Deleting an extra copy sticks: TouchPoint's sync only brings a group
+  // back when no copy of it is left.
+  function copyKey(g){ return g.pbt && g.ext ? g.ext + '|' + g.div : ''; }
+  function extraOf(g){
+    var k = copyKey(g); if (!k || own(g)) return null;
+    var gs = D.groups.filter(function(x){ return copyKey(x) == k && !own(x); });
+    if (gs.length < 2) return null;
+    gs.sort(function(a, b){ return (b.nums.length ? 1 : 0) - (a.nums.length ? 1 : 0) || (a.off ? 1 : 0) - (b.off ? 1 : 0)
+      || pidsOn(b).length - pidsOn(a).length || (use(b).ever || '').localeCompare(use(a).ever || '') || a.id - b.id; });
+    return gs[0].id == g.id ? null : gs[0];
+  }
+  function sharedExt(g){ var k = copyKey(g); return !!k && D.groups.some(function(x){ return x.id != g.id && copyKey(x) == k; }); }
+  // From "Check with PoweredByText and Twilio": groups the service no longer has.
+  function noSvc(g){ return !!(S.chk && S.chk.gone && S.chk.gone[g.id]); }
+  function offLists(useQ){
+    var ok = function(g){ return !own(g) && (!useQ || matchG(g)); };
+    var gs = D.groups.filter(function(g){ return g.off && ok(g); });
+    var nm = function(a, b){ return a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id - b.id; };
+    return {gone: gs.filter(invalid).sort(nm),
+            nosvc: D.groups.filter(function(g){ return ok(g) && !invalid(g) && noSvc(g); }).sort(nm),
+            dup: gs.filter(function(g){ return !invalid(g) && !noSvc(g) && extraOf(g); }).sort(nm),
+            rest: gs.filter(function(g){ return !invalid(g) && !noSvc(g) && !extraOf(g); }).sort(nm)};
+  }
+  function checkHtml(){
+    var c = S.chk, h = '<div class="gx-box" style="margin-bottom:12px"><div class="gx-offhead" style="margin:0"><div style="flex:1 1 320px;min-width:0"><b>Abandoned groups and old numbers</b>'
+      + '<div class="gx-sub">Reads every division\'s groups and numbers from PoweredByText and the numbers in your Twilio account, then lists TouchPoint groups the service no longer has '
+      + 'and PoweredByText groups whose numbers changed. The check changes nothing. TouchPoint\'s own sync only catches deleted PoweredByText groups, only when it runs, and never updates numbers.</div></div>'
+      + '<button type="button" class="gx-sec gx-sm" data-a="chk"' + (c && c.busy ? ' disabled' : '') + '>' + (c && c.busy ? 'Checking...' : c ? 'Check again' : 'Check with PoweredByText and Twilio') + '</button></div>';
+    if (c && !c.busy) {
+      var n = Object.keys(c.gone || {}).length, ns = D.groups.filter(stale).length, said = [];
+      if (c.pbt) said.push('PoweredByText');
+      if (c.tw) said.push('Twilio');
+      var where = S.filter == 'off' ? 'below' : '<button type="button" class="gx-link" data-a="filter" data-v="off">see Turned off</button>';
+      h += '<div class="gx-sub" style="margin-top:6px;color:#1f2937">' + (c.err ? esc(c.err)
+        : !said.length ? 'Neither service could be read, so nothing was marked.'
+        : 'Checked with ' + joinAnd(said) + ' ' + esc(when(c.at)) + ': ' + (n ? plural(n, 'group is', 'groups are') + ' no longer there (' + where + ').' : 'every group is still there.')
+          + (c.pbt ? ' ' + (ns ? plural(ns, 'group has', 'groups have') + ' numbers that no longer match PoweredByText (marked Numbers out of date).' : 'Every PoweredByText group\'s numbers match.') : ''))
+        + (c.notes && c.notes.length ? ' ' + esc(c.notes.join(' ')) : '') + '</div>'
+        + (ns ? '<div style="margin-top:6px"><button type="button" class="gx-pri gx-sm" data-a="numfixall">Refresh numbers for ' + (ns == 1 ? 'it' : 'all ' + ns) + '</button></div>' : '');
+    }
+    return h + '</div>';
+  }
+  function runCheck(){
+    S.chk = {busy: true}; drawBody();
+    post({action: 'gx_check'}, function(r){
+      var gone = {}, stale = {};
+      if (r.success) { (r.pbtGone || []).forEach(function(id){ gone[id] = 'pbt'; }); (r.twGone || []).forEach(function(id){ gone[id] = 'tw'; });
+        (r.stale || []).forEach(function(x){ if (x && x.gid && x.want && x.want.length) stale[x.gid] = x.want; }); }
+      S.chk = r.success ? {gone: gone, stale: stale, pbt: r.pbt, tw: r.tw, notes: r.notes || [], at: new Date().toISOString().slice(0, 19).replace('T', ' ')}
+        : {gone: {}, stale: {}, err: r.message || 'The check did not finish.'};
+      drawBody(); });
+  }
+  // An extra copy is not refreshed: giving it numbers would split replies
+  // between the copies again. It is tidied from Turned off instead.
+  function stale(g){ return S.chk && S.chk.stale && !invalid(g) && !extraOf(g) ? S.chk.stale[g.id] || null : null; }
+
+  // ---- numbers. A Twilio group's numbers are TouchPoint's own (SMS
+  // Management's NumberAdd and NumberRemove); a PoweredByText group's come
+  // from its division, so they are only refreshed to what PoweredByText has.
+  function numDigits(n){ var d = String(n || '').replace(/\D/g, ''); return d.length == 11 && d.charAt(0) == '1' ? d.slice(1) : d; }
+  function opNumAdd(g, raw){ var d = numDigits(raw);
+    return {group: g.name, change: 'Number:  -> ' + phone(raw), say: 'adding ' + phone(raw) + ' to ' + g.name,
+      path: '/SMSManagement/NumberAdd?groupID=' + g.id + '&newNumber=' + enc(raw),
+      check: function(){ var x = G(g.id); return !!x && x.nums.some(function(n){ return numDigits(n) == d; }); }}; }
+  function opNumRemove(g, id, raw){
+    return {group: g.name, change: 'Number: ' + phone(raw) + ' -> ', say: 'taking ' + phone(raw) + ' off ' + g.name,
+      path: '/SMSManagement/NumberRemove/' + id,
+      check: function(){ var x = G(g.id); return !x || !x.numIds.some(function(p){ return p[0] == id; }); }}; }
+  // New numbers first, then the old ones off, so replies keep finding the group.
+  function numPlan(g, want){
+    var wd = want.map(numDigits), hd = g.numIds.map(function(p){ return numDigits(p[1]); }), ops = [];
+    want.forEach(function(w, i){ if (hd.indexOf(wd[i]) < 0 && wd.indexOf(wd[i]) == i) ops.push(opNumAdd(g, w)); });
+    g.numIds.forEach(function(p){ if (wd.indexOf(numDigits(p[1])) < 0) ops.push(opNumRemove(g, p[0], p[1])); });
+    return ops;
+  }
+  function numbersHtml(g){
+    var st = stale(g);
+    if (g.pbt) return st ? '<div class="gx-box warn"><b>Numbers out of date.</b> PoweredByText now gives this group ' + esc(st.map(phone).join(' and '))
+        + (g.nums.length ? '; TouchPoint still has ' + esc(g.nums.map(phone).join(' and ')) : '; TouchPoint has none') + '. Replies that come in on a new number may not find this group. '
+        + '<button type="button" class="gx-sec gx-sm" data-a="numfix" data-g="' + g.id + '">Refresh numbers</button>'
+        + '<div class="gx-sub" style="margin-top:4px">Sets TouchPoint\'s copy to what PoweredByText has, through SMS Management\'s own number links. Nothing changes in PoweredByText.</div></div>' : '';
+    if (own(g)) return '';
+    var pk = S.numPick && S.numPick.gid == g.id ? S.numPick : null;
+    var h = '<div class="gx-box"><b>Numbers</b> <span class="gx-sub">' + (g.numIds.length > 1 ? 'Texts take turns going out from these numbers.' : 'The number its texts go out from.') + '</span>';
+    if (!g.numIds.length) h += '<div class="gx-red" style="margin-top:4px">No number, so nobody can send from it. Add one.</div>';
+    h += g.numIds.map(function(p){
+      var ask = S.numAsk == p[0];
+      return '<div class="gx-numrow"><b>' + esc(phone(p[1])) + '</b>' + (ask || running ? '' : '<button type="button" class="gx-link" data-a="numrm" data-g="' + g.id + '" data-id="' + p[0] + '">Remove</button>')
+        + '</div>' + (ask ? numRmHtml(g, p) : ''); }).join('');
+    return h + (pk ? numPickHtml(g, pk) : '<div style="margin-top:6px"><button type="button" class="gx-sec gx-sm" data-a="numadd" data-g="' + g.id + '">Add a number</button></div>') + '</div>';
+  }
+  function numRmHtml(g, p){
+    var others = g.numIds.filter(function(x){ return x[0] != p[0]; }).map(function(x){ return phone(x[1]); });
+    return '<div class="gx-box gx-ask" style="border-color:#1e3a5f;margin:6px 0"><b>Take ' + esc(phone(p[1])) + ' off ' + esc(g.name) + '?</b><ul>'
+      + '<li>Replies to texts sent from this number stop reaching TouchPoint, since TouchPoint finds a reply\'s group by the number it came in on.</li>'
+      + (others.length ? '<li>Texts go out from ' + esc(others.join(' and ')) + ' instead.</li>' : '<li>It is the only number, so nobody can send from ' + esc(g.name) + ' until another is added.</li>')
+      + '<li>The number stays in your Twilio account, free for another group.</li></ul>'
+      + '<div class="gx-form" style="margin-top:8px"><button type="button" class="gx-pri gx-sm" data-a="numrmgo" data-g="' + g.id + '" data-id="' + p[0] + '">Take it off</button>'
+      + '<button type="button" class="gx-link" data-a="numrmcancel">Cancel</button></div></div>';
+  }
+  function numPickHtml(g, pk){
+    var h = '<div class="gx-box" style="margin-top:6px">';
+    if (pk.err) return h + '<div class="gx-red">' + esc(pk.err) + '</div><button type="button" class="gx-link" data-a="numaddcancel">Close</button></div>';
+    if (!pk.nums) return h + '<p class="gx-sub" style="margin:0">Reading your numbers from Twilio...</p></div>';
+    var free = pk.nums.filter(function(n){ return !n.usedBy; });
+    if (!free.length) return h + '<p class="gx-sub" style="margin:0 0 6px">Every number in your Twilio account is already on a group. Buy another in Twilio first.</p>'
+      + '<button type="button" class="gx-link" data-a="numaddcancel">Close</button></div>';
+    return h + '<div class="gx-sub" style="font-weight:600;margin-bottom:4px">Add which number?</div>' + pk.nums.map(function(n){ var used = !!n.usedBy;
+        return '<label class="gx-check" style="padding:4px 0' + (used ? ';color:#9ca3af' : '') + '"><input type="radio" name="gxnumsel" data-a="numsel" value="' + n.num + '"'
+          + (used ? ' disabled' : '') + (pk.sel == n.num ? ' checked' : '') + '> <span><b>' + esc(phone(n.num)) + '</b>' + (n.name && n.name != phone(n.num) ? ' ' + esc(n.name) : '') + DOT
+          + (used ? 'used by ' + esc(n.usedBy) : n.replies ? 'replies go to TouchPoint' : '<span class="gx-red">replies go somewhere else: in Twilio, set its incoming message address to TouchPoint</span>')
+          + '</span></label>'; }).join('')
+      + '<div class="gx-form" style="margin-top:8px"><button type="button" class="gx-pri gx-sm" data-a="numgo" data-g="' + g.id + '">Add it</button>'
+      + '<button type="button" class="gx-link" data-a="numaddcancel">Cancel</button></div></div>';
+  }
+  // The group's name is what people know it by; the ministry and the
+  // description say what it is for.
+  function title(g){ return g.name; }
+  function about(g){ return [g.min, g.desc && g.desc != g.min && g.desc != g.name ? g.desc : ''].filter(Boolean).join(DOT); }
+  function svc(g){
+    if (g.pbt) { var u = D.units[g.div]; return 'PoweredByText' + (u ? DOT + u : ''); }
+    return 'Twilio' + (g.nums.length ? DOT + phone(g.nums[0]) : ''); }
+  function use(g){ return D.usage[String(g.id)] || {sends: 0, texts: 0, last: '', replies: 0, lastIn: '', subs: 0, out: 0, ever: ''}; }
+  function quiet(g){ return !own(g) && !g.off && !use(g).texts; }
+  function senders(g){ var o = D.sentBy[g.id] || {};
+    return Object.keys(o).map(function(k){ return {pid: +k, n: o[k]}; }).sort(function(a, b){ return b.n - a.n; }); }
+  function senderName(pid){ if (!pid) return 'Not recorded'; if (pid == D.auto) return 'TouchPoint, automatic';
+    var p = P(pid); return p ? p.name : 'Someone not on a group now'; }
+  function usageLine(g){ var u = use(g);
+    return u.texts ? plural(u.texts, 'text') + DOT + plural(u.replies, 'reply', 'replies') : 'No texts in ' + D.days + ' days'; }
+  function lastLine(g){ var u = use(g), s = senders(g).filter(function(x){ return x.pid && x.pid != D.auto; }).length;
+    if (u.texts) return 'Last used ' + when(u.last) + (s ? DOT + plural(s, 'person', 'people') + ' sent' : DOT + 'automatic texts only');
+    return u.ever ? 'Last used ' + when(u.ever) : 'Never used'; }
+  function diff(g){
+    var L = g.list, pids = D.lists[String(g.id)];
+    if (!L) return null;
+    if (!pids) return {err: true, add: [], off: [], keep: []};
+    var on = {}, inl = {}, never = {}, always = {};
+    pidsOn(g).forEach(function(p){ on[p] = 1; });
+    pids.forEach(function(p){ inl[p] = 1; });
+    (L.always || []).forEach(function(p){ always[p] = 1; inl[p] = 1; });
+    (L.never || []).forEach(function(p){ never[p] = 1; });
+    always[D.auto] = 1;
+    var add = Object.keys(inl).map(Number).filter(function(p){ return !on[p] && !never[p] && p != D.auto; });
+    var off = pidsOn(g).filter(function(p){ return !always[p] && (!inl[p] || never[p]); });
+    return {add: add, off: off, keep: pidsOn(g).filter(function(p){ return off.indexOf(p) < 0; })};
+  }
+  function diffWords(d){ return joinAnd([d.add.length ? d.add.length + ' to add' : '', d.off.length ? d.off.length + ' to take off' : ''].filter(Boolean)); }
+
+  // ---- things that need a look
+  function issues(){
+    var out = [];
+    D.groups.forEach(function(g){
+      if (own(g)) return;
+      var ms = mems(g), byPid = {};
+      // A turned-off group keeping its people is a pause, not a problem; groups
+      // that are gone or extra copies are tidied from Turned off.
+      if (g.off) return;
+      ms.forEach(function(m){ if (m.pid) (byPid[m.pid] = byPid[m.pid] || []).push(m); });
+      ms.forEach(function(m){
+        var l = D.login[m.u], p = m.pid ? P(m.pid) : null;
+        if (!l || !p) { out.push({k: 'gone', g: g, m: m, why: 'This login no longer exists in TouchPoint.'}); return; }
+        if (p.gone) { out.push({k: 'gone', g: g, m: m, why: 'Marked deceased or archived in TouchPoint.'}); return; }
+        if (byPid[m.pid].length > 1 || m.pid == D.auto) return;
+        var sw = staleWhy(l);
+        if (sw) { out.push({k: 'stale', g: g, m: m, why: sw}); return; }
+        if (!l.can) out.push({k: 'cant', g: g, m: m, one: p.logins.length == 1});
+      });
+      Object.keys(byPid).forEach(function(pid){
+        var rows = byPid[pid]; if (rows.length < 2) return;
+        var ls = rows.map(function(m){ return D.login[m.u]; }).filter(Boolean);
+        ls.sort(function(a, b){ return rank(b).localeCompare(rank(a)); });
+        out.push({k: 'dup', g: g, pid: +pid, rows: rows, keep: ls[0] || null});
+      });
+    });
+    return out;
+  }
+  function issuesFor(g){ return D.issues.filter(function(i){ return i.g.id == g.id; }); }
+  function plan(i, alt){
+    var g = i.g;
+    if (i.k == 'dup') return {ops: i.rows.filter(function(m){ return !i.keep || m.u != i.keep.u; }).map(function(m){ return opRemove(g, m); }), role: []};
+    if (i.k == 'cant') return alt ? {ops: [opRemove(g, i.m)], role: []} : i.one ? {ops: [], role: [i.m.pid]} : null;
+    if (i.k == 'stale' || i.k == 'gone') return {ops: [opRemove(g, i.m)], role: []};
+    if (i.k == 'off') return alt ? (invalid(g) || extraOf(g) ? null : {ops: [opTurn(g, true)], role: []}) : {ops: i.ms.map(function(m){ return opRemove(g, m); }), role: []};
+    return null;
+  }
+
+  // ---- changes, through SMS Management
+  function opAdd(g, l){ var p = P(l.pid) || (S.sheet && S.sheet.info && S.sheet.info[String(l.pid)]) || null;
+    return {group: g.name, change: 'On the group:  -> ' + who(p, l), say: 'adding ' + who(p, l) + ' to ' + g.name,
+      kind: 'add', gid: g.id, pid: l.pid, u: l.u, name: p ? p.name : 'Someone', un: l.un,
+      path: '/SMSManagement/UserAdd?groupID=' + g.id + '&userID=' + l.u,
+      check: function(){ return mems(G(g.id)).some(function(m){ return m.u == l.u; }); }}; }
+  function opRemove(g, m){ var l = D.login[m.u], p = m.pid ? P(m.pid) : null, w = l ? who(p, l) : 'a deleted login';
+    return {group: g.name, change: 'On the group: ' + w + ' -> ', say: 'taking ' + w + ' off ' + g.name, kind: 'rm', row: m.row,
+      path: '/SMSManagement/UserRemove/' + m.row,
+      check: function(){ return !mems(G(g.id)).some(function(x){ return x.row == m.row; }); }}; }
+  function opAlerts(g, pid, on, name){ var p = P(pid), nm = name || (p ? p.name : String(pid));
+    return {group: g.name, change: 'Reply alerts for ' + nm + ': ' + (on ? 'off -> on' : 'on -> off'), say: 'turning reply alerts ' + (on ? 'on' : 'off') + ' for ' + nm + ' on ' + g.name,
+      path: '/SMSManagement/ReceiveNotificationsChanged', body: 'receive=' + (on ? 'true' : 'false') + '&peopleid=' + pid + '&groupid=' + g.id,
+      check: function(){ var m = mems(G(g.id)).filter(function(x){ return x.pid == pid; })[0]; return !!m && !!m.alerts == on; }}; }
+  function opTurn(g, on){
+    return {group: g.name, change: 'Turned on: ' + (on ? 'no -> yes' : 'yes -> no'), say: 'turning ' + g.name + (on ? ' on' : ' off'),
+      path: '/SMSManagement/DisableChanged?disabled=' + (on ? 'false' : 'true') + '&groupid=' + g.id,
+      check: function(){ var gg = G(g.id); return !!gg && !gg.off == on; }}; }
+  function run(ops, after){
+    if (running) return say('Still working on the last change. Wait a moment.', true);
+    if (!ops.length) { if (after) after([]); return; }
+    running = true;
+    var i = 0;
+    markPend(ops);
+    S.prog = 0.02; say(cap(ops[0].say) + ' (1 of ' + ops.length + ')...'); drawBody();
+    (function next(){
+      if (i >= ops.length) {
+        S.prog = 1; say('Checking that ' + (ops.length == 1 ? 'it' : 'each change') + ' stuck...');
+        load(function(){
+          running = false; S.pend = null; S.pendRm = null; S.prog = 0; stickMsg();
+          var items = ops.map(function(o){ return {group: o.group, change: o.change, ok: !!o.check()}; });
+          post({action: 'gx_log', items: JSON.stringify(items)}, function(){});
+          var bad = ops.filter(function(o, j){ return !items[j].ok; });
+          S.bad = bad.length > 0;
+          S.msg = bad.length ? (items.length - bad.length) + ' of ' + items.length + ' changes stuck. Not done: '
+            + bad.map(function(o){ return o.say; }).join('; ') + '. TouchPoint may have signed you out: reload the page and try again.'
+            : items.length == 1 ? 'Done, and checked.' : 'All ' + items.length + ' changes made, and checked.';
+          if (after) after(items);
+        });
+        return;
+      }
+      var o = ops[i++];
+      S.prog = Math.max(0.05, (i - 1) / (ops.length + 1));
+      say(cap(o.say) + ' (' + i + ' of ' + ops.length + ')...');
+      tp(o.path, o.body).then(next, next);
+    })();
+  }
+  function giveRole(pids, cb){
+    if (!pids.length) return cb([]);
+    post({action: 'gx_role', pids: pids.join(',')}, function(r){
+      cb(r.success ? r.results : pids.map(function(p){ return {pid: p, ok: false, msg: r.message}; })); });
+  }
+  // SendSMS can come off someone taken off their last texting group, only
+  // when the admin ticks the box (it also covers app notifications and
+  // announcements), and only for a person with exactly one login.
+  function roleOffOk(p){ return !!p && p.pid != D.auto && p.logins.length == 1 && !!p.logins[0].can; }
+  function lastGroup(pid, rows){ return !D.members.some(function(x){ return x.pid == pid && rows.indexOf(x.row) < 0; }); }
+  function roleOffHtml(p, on, already){
+    return '<label class="gx-check" style="flex:1 1 100%"><input type="checkbox" id="gxroleoff"' + (on ? ' checked' : '') + '> <span>'
+      + (already ? 'Take away' : 'Also take away') + ' the SendSMS role from ' + esc(p.name) + "'s login <b class=\"gx-mono\">" + esc(p.logins[0].un) + '</b>'
+      + (already ? ', since they are on no texting group.' : ', since this is the last texting group they are on.')
+      + ' <span class="gx-sub">TouchPoint also uses SendSMS for sending app notifications and announcements, so leave it if they send those.</span></span></label>';
+  }
+  // Names are taken before the change: someone with no group and no SendSMS
+  // is no longer in the data read back afterwards.
+  function namer(ops){
+    var n = {};
+    (ops || []).forEach(function(o){ if (o.pid && o.name) n[o.pid] = o.name; });
+    Object.keys(D.people).forEach(function(k){ n[k] = D.people[k].name; });
+    if (S.sheet && S.sheet.info) Object.keys(S.sheet.info).forEach(function(k){ if (S.sheet.info[k]) n[k] = S.sheet.info[k].name; });
+    return function(pid){ return n[pid] || 'PeopleId ' + pid; };
+  }
+  function takeRole(pids, before){
+    var nm = namer();
+    running = true; S.prog = 0.6; say('Taking the SendSMS role from ' + joinAnd(pids.map(nm)) + '...');
+    post({action: 'gx_role', pids: pids.join(','), off: '1'}, function(r){
+      var res = r.success ? r.results : pids.map(function(p){ return {pid: p, ok: false, msg: r.message}; });
+      load(function(){
+        running = false; S.prog = 0; stickMsg();
+        var ok = res.filter(function(x){ return x.ok; }).map(function(x){ return nm(x.pid); }), bad = res.filter(function(x){ return !x.ok; });
+        S.bad = bad.length > 0;
+        S.msg = ((before || '') + (ok.length ? ' ' + (ok.length > 5 ? plural(ok.length, 'person', 'people') : joinAnd(ok)) + (ok.length == 1 ? ' no longer has' : ' no longer have') + ' the SendSMS role.' : '')
+          + (bad.length ? ' SendSMS was not taken from ' + bad.map(function(x){ return nm(x.pid) + ' (' + x.msg + ')'; }).join(', ') + '.' : '')).trim();
+      });
+    });
+  }
+  // Show what is on its way: people being added appear in their group at
+  // once, marked Adding; people being taken off are marked Taking off.
+  function markPend(ops){
+    S.pend = {}; S.pendRm = {};
+    ops.forEach(function(o){
+      if (o.kind == 'add') (S.pend[o.gid] = S.pend[o.gid] || []).push(o);
+      if (o.kind == 'rm') S.pendRm[o.row] = 1; });
+  }
+  function applyPlan(ops, role, off){
+    off = off || [];
+    if (!ops.length && !role.length && off.length) return takeRole(off, '');
+    var fin = function(){ if (off.length && !S.bad) takeRole(off, S.msg); };
+    var nm = namer(ops);
+    if (role.length) {   // the SendSMS role first, so the adds can text at once
+      running = true; markPend(ops); S.prog = 0.02;
+      say('Giving ' + joinAnd(role.map(nm)) + ' the SendSMS role in TouchPoint...'); drawBody();
+    }
+    giveRole(role, function(res){
+      running = false;
+      var bad = res.filter(function(x){ return !x.ok; }), gave = res.filter(function(x){ return x.ok; }).map(function(x){ return nm(x.pid); });
+      var note = bad.length ? ' SendSMS was not given to ' + bad.map(function(x){ return nm(x.pid) + ' (' + x.msg + ')'; }).join(', ') + '.' : '';
+      var good = gave.length ? ' ' + (gave.length > 5 ? plural(gave.length, 'person', 'people') : joinAnd(gave)) + (gave.length == 1 ? ' now has' : ' now have') + ' the SendSMS role in TouchPoint.' : '';
+      if (!ops.length) { load(function(){ S.pend = null; S.pendRm = null; S.prog = 0; stickMsg(); S.bad = bad.length > 0; S.msg = (good + note).trim(); fin(); }); return; }
+      run(ops, function(){ S.msg += good; if (note) { S.bad = true; S.msg += note; } fin(); });
+    });
+  }
+  function addStatus(g, p, l){
+    if (!p) return {ok: false, txt: 'Not found in TouchPoint'};
+    if (!p.logins.length) return {ok: false, nolog: true, txt: 'No TouchPoint login yet. Make one from their record, then add them.'};
+    if (pidsOn(g).indexOf(p.pid) > -1) return {ok: false, on: true, txt: 'Already on ' + g.name};
+    var t = p.logins.length > 1 ? 'Uses ' + l.un + ' (' + lastSeen(l) + '), not ' + p.logins.filter(function(x){ return x.u != l.u; }).map(function(x){ return x.un; }).join(', ')
+      : l.un + DOT + lastSeen(l);
+    if (!l.can) return {ok: true, role: p.logins.length == 1, txt: t + (p.logins.length == 1 && S.opts.give ? DOT + 'will be given the SendSMS role' : DOT + "this login can't text until it has the SendSMS role")};
+    return {ok: true, txt: t};
+  }
+
+  // ---- drawing
+  // While changes are going through (and a few seconds after), the status
+  // line stays at the top of the screen, under any fixed page header.
+  function topGap(m){
+    try {
+      var r = m.getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, 2), h = 0;
+      while (el && el != document.body && el != document.documentElement) {
+        var cs = getComputedStyle(el);
+        if ((cs.position == 'fixed' || cs.position == 'sticky') && !root.contains(el)) { h = el.getBoundingClientRect().bottom; break; }
+        el = el.parentElement; }
+      return Math.max(0, Math.min(Math.round(h), 160));
+    } catch (e) { return 0; }
+  }
+  function stickMsg(){ S.stickUntil = Date.now() + 6000; setTimeout(drawMsg, 6100); }
+  function drawMsg(){
+    var m = document.getElementById('gxmsg'); if (!m) return;
+    var busy = running && S.msg, stick = !busy && S.msg && Date.now() < (S.stickUntil || 0);
+    if ((busy || stick) && m.className.indexOf('busy') < 0 && m.className.indexOf('stick') < 0) {
+      var gap = topGap(m); root.style.setProperty('--gxtop', (gap + 8) + 'px'); root.style.setProperty('--gxrowtop', (gap + 90) + 'px'); }
+    m.innerHTML = S.msg ? esc(S.msg) + (running && S.prog ? '<span class="gx-prog" aria-hidden="true"><i style="width:' + Math.round(S.prog * 100) + '%"></i></span>' : '') : '';
+    m.className = 'gx-msg' + (S.bad ? ' bad' : '') + (busy ? ' busy' : stick ? ' stick' : '');
+  }
+  function draw(){
+    if (!D) return;
+    if (!document.getElementById('gxbody'))
+      root.innerHTML = '<div id="gxhead"></div><div id="gxmsg" class="gx-msg" role="status" aria-live="polite"></div><div id="gxbody"></div>';
+    document.getElementById('gxhead').innerHTML = head();
+    drawMsg(); drawBody();
+  }
+  function drawBody(){
+    var b = document.getElementById('gxbody');
+    if (!b || !D) return;
+    b.innerHTML = S.sheet ? sheetHtml() : S.step ? stepHtml(G(S.step)) : S.newg ? newHtml()
+      : S.view == 'person' ? personHtml() : S.filter == 'look' ? lookHtml() : listHtml();
+    if (S.focus) {   // after Add people: bring the open group to the top of the screen
+      var fo = document.getElementById('gxrow' + S.focus); S.focus = 0;
+      if (fo && fo.scrollIntoView) fo.scrollIntoView({block: 'start'});
+    }
+    if (S.flash) {
+      var fr = document.getElementById('gxrow' + S.flash), still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      S.flash = 0;
+      if (fr) {
+        var rb = fr.querySelector('.gx-rowbtn');
+        fr.scrollIntoView({block: 'center', behavior: still ? 'auto' : 'smooth'});
+        rb.classList.add('gx-flash');
+        setTimeout(function(){ rb.classList.remove('gx-flash'); }, 2600);
+      }
+    }
+  }
+  function seg(a, v, label, on){ return '<button type="button" data-a="' + a + '" data-v="' + v + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + label + '</button>'; }
+  function chip(v, label, cls){ return '<button type="button" class="gx-chip' + (cls ? ' ' + cls : '') + '" data-a="filter" data-v="' + v + '" aria-pressed="' + (S.filter == v ? 'true' : 'false') + '">' + esc(label) + '</button>'; }
+  function opt(v, label){ return '<option value="' + v + '"' + (S.sort == v ? ' selected' : '') + '>' + label + '</option>'; }
+  function pill(t, c){ return '<span class="gx-pill' + (c ? ' ' + c : '') + '">' + esc(t) + '</span>'; }
+  function tile(v, l){ return '<div class="gx-tile"><b>' + esc(v) + '</b><span class="gx-sub">' + esc(l) + '</span></div>'; }
+  function head(){
+    var h = '<h3>Texting groups</h3><p class="gx-lede">Every texting group on SMS Management, by the ministry it belongs to, how much it is used, and who can text from it. '
+      + 'Changes go through SMS Management as you, so they show there too.</p>';
+    if (S.sheet || S.step || S.newg) return h;
+    h += '<div class="gx-bar"><div class="gx-seg" role="group" aria-label="Show">' + seg('view', 'groups', 'By group', S.view == 'groups')
+      + seg('view', 'person', 'By person', S.view == 'person') + '</div>'
+      + '<input type="search" id="gxq" class="gx-q" aria-label="' + (S.view == 'person' ? 'Find a person' : 'Find a ministry, group or person') + '" placeholder="'
+      + (S.view == 'person' ? 'Find a person or login' : 'Find a ministry, group or person') + '" value="' + esc(S.q) + '">'
+      + '<button type="button" class="gx-pri" data-a="new">+ New group</button></div>';
+    if (S.view == 'groups') {
+      var act = D.groups.filter(function(g){ return !own(g) && !g.off; });
+      h += '<div class="gx-chips" role="group" aria-label="Which groups">' + chip('all', 'Turned on ' + act.length)
+        + (D.issues.length ? chip('look', 'Needs a look ' + D.issues.length, 'warn') : '')
+        + chip('quiet', 'Quiet for ' + D.days + ' days ' + act.filter(quiet).length)
+        + chip('off', 'Turned off ' + D.groups.filter(function(g){ return g.off && !own(g); }).length)
+        + chip('own', "TouchPoint's own " + D.groups.filter(own).length)
+        + (S.filter == 'look' ? '' : '<span class="gx-sort"><label for="gxsort">Sort</label> <select id="gxsort">' + opt('name', 'Group name, A to Z') + opt('min', 'Grouped by ministry')
+          + opt('most', 'Most texts') + opt('least', 'Least used') + '</select>'
+          + (S.sort == D.defaultSort ? ' <span class="gx-sub">(opens this way)</span>'
+            : S.sort == 'name' || S.sort == 'min' ? ' <button type="button" class="gx-link" data-a="defsort" style="font-size:13px">Make this the default</button>' : '')
+          + '</span>') + '</div>';
+    }
+    return h;
+  }
+  function words(q){ return q.trim().toLowerCase().split(/\s+/).filter(Boolean); }
+  function matchG(g){
+    var w = words(S.q); if (!w.length) return true;
+    var hay = [g.min, g.desc, g.name, svc(g)].join(' ').toLowerCase();
+    if (w.every(function(x){ return hay.indexOf(x) > -1; })) return true;
+    return pidsOn(g).some(function(pid){ var p = P(pid), n = p ? p.name.toLowerCase() : ''; return w.every(function(x){ return n.indexOf(x) > -1; }); });
+  }
+  function listHtml(){
+    if (S.filter == 'off') return offHtml();
+    var gs = D.groups.filter(function(g){
+      if (S.filter == 'own') return own(g);
+      if (own(g)) return false;
+      if (S.filter == 'off') return g.off;
+      if (g.off) return false;
+      return S.filter == 'quiet' ? quiet(g) : true; }).filter(matchG);
+    var nm = function(g){ return g.name.replace(/^[_\W]+/, '').toLowerCase(); };
+    gs.sort(function(a, b){
+      if (S.sort == 'most') return use(b).texts - use(a).texts || nm(a).localeCompare(nm(b));
+      if (S.sort == 'least') return use(a).texts - use(b).texts || (use(a).ever || '').localeCompare(use(b).ever || '');
+      if (S.sort == 'min') return (a.min ? 0 : 1) - (b.min ? 0 : 1) || (a.min || '').toLowerCase().localeCompare((b.min || '').toLowerCase()) || nm(a).localeCompare(nm(b));
+      return nm(a).localeCompare(nm(b)); });
+    var intro = S.filter == 'all' ? tipHtml() : S.filter == 'off' ? '<p class="gx-sub">Turned off on SMS Management, so nobody can text from them. When TouchPoint syncs with PoweredByText it adds every PoweredByText group this way; open one and turn it on to use it.</p>'
+      : S.filter == 'own' ? '<p class="gx-sub">TouchPoint uses these itself, for system texts and sign-in codes, and needs one of each, so they can only be looked at here.</p>'
+      : S.filter == 'quiet' ? '<p class="gx-sub">No texts sent from these in the last ' + D.days + ' days.</p>' : '';
+    if (!gs.length) return intro + '<div class="gx-box">' + (S.q ? 'Nothing matches "' + esc(S.q) + '".' : S.filter == 'quiet' ? 'Every group sent a text in the last ' + D.days + ' days.' : 'No groups here.') + '</div>';
+    var last = null, rows = gs.map(function(g){
+      var head = '';
+      if (S.sort == 'min' && (g.min || '') != last) {
+        last = g.min || '';
+        head = '<div class="gx-rowhead" style="background:#eef2f7;color:#1f2937;font-size:13px;letter-spacing:0">' + esc(last || 'No ministry set yet') + '</div>';
+      }
+      return head + rowHtml(g); }).join('');
+    var offN = D.groups.filter(function(g){ return g.off && !own(g); }).length;
+    return intro + (S.sort == 'min' && !gs.some(function(g){ return g.min; }) ? '<p class="gx-sub">No ministries are set yet. Open a group and press Set it next to Ministry.</p>' : '')
+      + '<div class="gx-list"><div class="gx-rowhead" aria-hidden="true"><span class="gx-c1">GROUP</span><span class="gx-c2">LAST ' + D.days
+      + ' DAYS</span><span class="gx-c3">ON IT</span><span class="gx-c4">NOTES</span></div>' + rows + '</div>'
+      + (S.filter == 'all' && !S.q ? '<div style="margin-top:10px">' + (offN ? '<p class="gx-sub" style="margin:0 0 8px">' + plural(offN, 'more group is', 'more groups are')
+        + ' on SMS Management but turned off. <button type="button" class="gx-link" data-a="filter" data-v="off">See them</button></p>' : '') + checkHtml() + '</div>' : '');
+  }
+  // Turned off: groups PoweredByText no longer has, extra copies, and the
+  // rest (a pause, or new from TouchPoint's sync), each explained.
+  function offHtml(){
+    var L = offLists(true), n = L.gone.length + L.nosvc.length + L.dup.length + L.rest.length;
+    var h = '<p class="gx-sub">Turned off on SMS Management: nobody can send texts from these, and they are not in the inbox. Texts people send to them still come into TouchPoint.</p>'
+      + checkHtml();
+    if (!n) return h + '<div class="gx-box">' + (S.q ? 'Nothing matches "' + esc(S.q) + '".' : 'No groups are turned off.') + '</div>';
+    var sec = function(title, about, list, kind, btn){
+      if (!list.length) return '';
+      return '<div class="gx-offsec"><div class="gx-offhead"><div style="flex:1 1 320px;min-width:0"><b>' + esc(title) + ' (' + list.length + ')</b><div class="gx-sub">' + about + '</div></div>'
+        + (btn ? '<button type="button" class="gx-sec gx-sm" data-a="bulkask" data-v="' + kind + '">' + esc(btn) + '</button>' : '') + '</div>'
+        + (S.bulkAsk == kind ? bulkHtml(kind, list) : '') + '<div class="gx-list">' + list.map(rowHtml).join('') + '</div></div>'; };
+    var del = function(list){ return list.length == 1 ? 'Delete it' : 'Delete all ' + list.length; };
+    return h + sec('Gone from PoweredByText', 'PoweredByText no longer has these groups, so TouchPoint renamed them (Invalid Group) and turned them off when it synced. '
+        + 'They cannot be turned on again. Deleting them tidies SMS Management; their texting history stays in TouchPoint.', L.gone, 'gone', del(L.gone))
+      + sec('No longer in the texting service', 'Found by the check above: PoweredByText no longer has the group (deleted there since TouchPoint last synced), '
+        + 'or none of its numbers are in your Twilio account any more. Some may still be turned on. Nobody can reach them by text, so deleting them only tidies SMS Management; '
+        + 'their texting history stays in TouchPoint.', L.nosvc, 'nosvc', del(L.nosvc))
+      + sec('Extra copies', 'Each is a second TouchPoint group linked to the same PoweredByText group as one that is kept. A reply can land on either copy. '
+        + 'Deleting the extra copy leaves the kept one linked, changes nothing in PoweredByText, and TouchPoint does not bring it back.', L.dup, 'dup', del(L.dup))
+      + sec('Turned off', 'Paused, or new from PoweredByText (TouchPoint adds every new PoweredByText group turned off). Open one and press Turn it on to use it.', L.rest, 'rest', '');
+  }
+  function bulkHtml(kind, list){
+    var people = list.reduce(function(t, g){ return t + pidsOn(g).length; }, 0);
+    return '<div class="gx-box" style="border-color:#1e3a5f;margin-bottom:6px"><b>Delete ' + plural(list.length, 'group') + '?</b> <span class="gx-sub">'
+      + 'They come off SMS Management the same as its Delete button. ' + (kind == 'gone' ? 'PoweredByText no longer has them' : kind == 'nosvc' ? 'The texting service no longer has them'
+        : 'The copies that are kept stay linked to PoweredByText')
+      + ', so nothing changes there. Their texting history stays in TouchPoint.' + (people ? ' ' + plural(people, 'person is', 'people are') + ' still listed on them and go with them.' : '') + '</span>'
+      + '<div class="gx-form" style="margin-top:8px"><button type="button" class="gx-danger solid gx-sm" data-a="bulkgo" data-v="' + kind + '">Delete ' + plural(list.length, 'group') + '</button>'
+      + '<button type="button" class="gx-link" data-a="bulkcancel">Cancel</button></div></div>';
+  }
+  function opHide(g){
+    return {group: g.name, change: 'On SMS Management: yes -> deleted (hidden; texting history kept)', say: 'deleting ' + g.name,
+      path: '/SMSManagement/GroupHide?groupId=' + g.id, check: function(){ return !G(g.id); }}; }
+  // Turning a PoweredByText group off is a pause: say exactly what it does.
+  function offAskHtml(g){
+    return '<div class="gx-box gx-ask" style="border-color:#1e3a5f"><b>Turn ' + esc(g.name) + ' off?</b> <span class="gx-sub">A pause, not a delete: turn it back on any time from Turned off.</span><ul>'
+      + '<li>Nobody can send texts from it in TouchPoint, and it leaves the inbox.</li>'
+      + '<li>Texts people send to it still come into TouchPoint, anyone on it with reply alerts on still gets the email, and PoweredByText still answers its keywords.</li>'
+      + '<li>Everything else stays: the people on it, its texting history, and its subscribers in PoweredByText.</li></ul>'
+      + '<div class="gx-form" style="margin-top:8px"><button type="button" class="gx-pri gx-sm" data-a="offgo" data-g="' + g.id + '">Turn it off</button>'
+      + '<button type="button" class="gx-link" data-a="offcancel">Cancel</button></div></div>';
+  }
+  // A tip about ministries: how to use them while none are set, and a way to
+  // see them together once some are. Each admin can hide it (this browser).
+  function tipHidden(){ try { return localStorage.getItem('txgroups.tipmin') == '1'; } catch(e) { return false; } }
+  function tipHtml(){
+    if (S.q || tipHidden() || S.sort == 'min') return '';
+    var n = D.groups.filter(function(g){ return !own(g) && !g.off && g.min; }).length;
+    var off = '<button type="button" class="gx-link" data-a="tipoff" style="font-size:13px">' + "Don't show this again" + '</button>';
+    if (!n) return '<div class="gx-tip"><div><b>Group your groups by ministry.</b> Give each group a ministry (open it, then <b>Set it</b> next to Ministry), '
+      + 'and Sort, Grouped by ministry shows the ones that share a ministry together under a heading.</div>' + off + '</div>';
+    return '<div class="gx-tip"><div>' + plural(n, 'group has', 'groups have') + ' a ministry. '
+      + '<button type="button" class="gx-link" data-a="seemin">Show them grouped by ministry</button></div>' + off + '</div>';
+  }
+  function rowHtml(g){
+    var on = S.open == g.id, n = pidsOn(g).length, d = diff(g), iss = issuesFor(g).length, pills = [];
+    if (g.off) pills.push(pill(invalid(g) ? 'Gone from PoweredByText' : 'Turned off', ''));
+    if (stale(g)) pills.push(pill('Numbers out of date', 'warn'));
+    if (!invalid(g) && noSvc(g)) pills.push(pill(S.chk.gone[g.id] == 'tw' ? 'Number not in Twilio' : 'Not in PoweredByText', 'bad'));
+    else if (!invalid(g) && extraOf(g)) pills.push(pill('Extra copy', 'warn'));
+    if (g.sys && !own(g)) pills.push(pill("TouchPoint's system group", ''));
+    if (d && d.err) pills.push(pill('Its list could not be read', 'bad'));
+    else if (d && (d.add.length || d.off.length)) pills.push(pill(diffWords(d), 'warn'));
+    else if (d) pills.push(pill('In step with its list', 'ok'));
+    if (iss) pills.push(pill(plural(iss, 'thing') + ' to look at', 'warn'));
+    var ab = about(g);
+    return '<div class="gx-row' + (on ? ' on' : '') + '" id="gxrow' + g.id + '"><button type="button" class="gx-rowbtn" data-a="open" data-g="' + g.id + '" aria-expanded="' + (on ? 'true' : 'false') + '">'
+      + '<span class="gx-c1"><b>' + esc(g.name) + '</b>' + (ab ? '<small style="color:#374151">' + esc(ab) + '</small>' : '') + '<small>' + esc(svc(g)) + '</small></span>'
+      + '<span class="gx-c2"><span class="' + (quiet(g) ? 'gx-red' : '') + '">' + esc(usageLine(g)) + '</span><small>' + esc(lastLine(g)) + '</small></span>'
+      + '<span class="gx-c3">' + plural(n, 'person', 'people') + '</span><span class="gx-c4">' + pills.join('') + '</span></button>'
+      + (on ? panelHtml(g) : '') + '</div>';
+  }
+  function minHtml(g){
+    if (S.minEdit == g.id) return '<div class="gx-form" style="margin-top:6px"><label>Ministry<input type="text" id="gxmin" list="gxprogs" value="' + esc(g.min)
+      + '" maxlength="80" placeholder="Like Student Ministry"></label><datalist id="gxprogs">' + D.progs.map(function(p){ return '<option value="' + esc(p[1]) + '">'; }).join('')
+      + '</datalist><button type="button" class="gx-pri gx-sm" data-a="minsave" data-g="' + g.id + '">Save</button><button type="button" class="gx-link" data-a="minedit" data-g="0">Cancel</button></div>';
+    return '<div class="gx-sub" style="margin-top:4px">Ministry: <b>' + esc(g.min || 'not set') + '</b> <button type="button" class="gx-link" data-a="minedit" data-g="' + g.id + '">'
+      + (g.min ? 'Change' : 'Set it') + '</button>' + (g.min ? '' : ' <span class="gx-sub">(groups that share one show together under Sort, Grouped by ministry. TouchPoint has no place for it, so TPxi Texting keeps it.)</span>') + '</div>';
+  }
+  function panelHtml(g){
+    var u = use(g), ms = mems(g), pids = pidsOn(g), ss = senders(g), sentBy = D.sentBy[g.id] || {}, d = diff(g);
+    var h = '<div class="gx-panel"><div class="gx-ph"><div style="min-width:0;flex:1 1 320px"><h4>' + esc(g.name) + '</h4>'
+      + (g.desc && g.desc != g.name ? '<div class="gx-sub" style="color:#374151">' + esc(g.desc) + '</div>' : '')
+      + '<div class="gx-sub">' + esc(g.pbt ? svc(g) : 'Twilio') + DOT + (g.nums.length ? 'texts from ' + esc(g.nums.map(phone).join(' and ')) : 'no number yet') + '</div>'
+      + minHtml(g) + '</div>';
+    if (!own(g)) h += '<div class="gx-acts"><button type="button" class="gx-pri gx-sm" data-a="sheet" data-g="' + g.id + '">Add people</button>'
+      + '<button type="button" class="gx-sec gx-sm" data-a="follow" data-g="' + g.id + '">' + (g.list ? 'Change its list' : 'Follow a list') + '</button>'
+      + (g.pbt ? '<button type="button" class="gx-sec gx-sm" data-a="pbtsetup">Keywords and replies</button>' : '') + '</div>';
+    h += '</div>';
+    var ex = invalid(g) || noSvc(g) ? null : extraOf(g);
+    h += numbersHtml(g);
+    if (noSvc(g) && !invalid(g)) h += '<div class="gx-box warn"><b>' + (S.chk.gone[g.id] == 'tw' ? 'None of its numbers are in your Twilio account any more'
+        : 'PoweredByText no longer has this group') + '</b>, so nobody can reach it by text. Delete it to tidy SMS Management; its texting history stays.</div>';
+    if (g.off && !own(g)) h += invalid(g) ? '<div class="gx-box warn"><b>PoweredByText no longer has this group</b>, so TouchPoint marked it invalid and it cannot be turned on. '
+        + 'Delete it to tidy SMS Management; its texting history stays.</div>'
+      : ex || noSvc(g) ? ''
+      : '<div class="gx-box warn"><b>Turned off on SMS Management.</b> Nobody can send texts from it, and it is not in the inbox, until it is turned on. '
+        + '<button type="button" class="gx-sec gx-sm" data-a="turn" data-g="' + g.id + '" data-v="1">Turn it on</button></div>';
+    if (ex) h += '<div class="gx-box warn"><b>Extra copy.</b> Another TouchPoint group' + (ex.name == g.name ? ' with the same name' : ', ' + esc(ex.name) + ',')
+      + ' is linked to the same PoweredByText group' + (ex.nums.length ? ' and has its numbers' : '') + '. A reply can land on either one. '
+      + 'Deleting this copy leaves the other one linked and changes nothing in PoweredByText.</div>';
+    if (g.sys && !own(g)) h += '<div class="gx-box"><b>TouchPoint uses this as its system group</b> for texts TouchPoint sends itself. '
+      + 'Changing who is on it is fine; which group is the system group is set on SMS Management.</div>';
+    h += '<div class="gx-box"><b>Last ' + D.days + ' days</b> <span class="gx-sub">from the records TouchPoint keeps</span><div class="gx-tiles">'
+      + tile(n0(u.texts), 'texts in ' + plural(u.sends, 'send')) + tile(n0(u.replies), 'replies') + tile(n0(u.subs), 'subscribed')
+      + tile(n0(u.out), 'opted out') + tile(u.texts ? cap(when(u.last)) : (u.ever ? cap(when(u.ever)) : 'Never'), 'last used') + '</div>';
+    if (ss.length) {
+      var top = ss[0].n;
+      h += '<div class="gx-sub" style="font-weight:600;margin:4px 0">Who sent them</div><div class="gx-bars">' + ss.slice(0, 6).map(function(s){
+        return '<div class="gx-barrow"><span>' + esc(senderName(s.pid)) + '</span><span class="gx-track" aria-hidden="true"><i class="' + (s.pid == D.auto ? 'auto' : '')
+          + '" style="width:' + Math.max(3, Math.round(s.n * 100 / top)) + '%"></i></span><span>' + plural(s.n, 'send') + '</span></div>'; }).join('')
+        + (ss.length > 6 ? '<div class="gx-sub">and ' + plural(ss.length - 6, 'other') + '</div>' : '') + '</div>';
+    }
+    var idle = pids.filter(function(p){ return p != D.auto && !sentBy[p]; });
+    if (pids.length && idle.length) h += '<p class="gx-sub" style="margin:8px 0 0">' + (idle.length == pids.length ? 'Nobody on ' + esc(g.name) + ' has'
+      : idle.length + ' of the ' + pids.length + ' people on ' + esc(g.name) + ' have not') + ' sent a text in ' + D.days + ' days. Some may only need reply alerts, or may not need to be on it.</p>';
+    h += '</div>';
+    if (g.list) h += '<div class="gx-box' + (d && (d.err || d.add.length || d.off.length) ? ' warn' : '') + '"><b>Follows a list:</b> ' + esc(g.list.label || 'a list') + ' '
+      + (d.err ? '<span class="gx-note bad">The list could not be read. Change its list.</span>'
+        : d.add.length || d.off.length ? '<b class="gx-red">' + diffWords(d) + '.</b> <button type="button" class="gx-pri gx-sm" data-a="step" data-g="' + g.id + '">Review and apply</button>'
+        : pill('In step', 'ok')) + ' <button type="button" class="gx-link" data-a="unfollow" data-g="' + g.id + '">Stop following it</button></div>';
+    // People on their way in show at once, marked Adding.
+    var pend = ((running && S.pend && S.pend[g.id]) || []).filter(function(o){ return !ms.some(function(m){ return m.u == o.u; }); });
+    var pendRow = function(o){ return '<tr class="gx-pend"><td><b>' + esc(o.name) + '</b><span class="gx-note">Adding...</span></td><td class="gx-mono">' + esc(o.un)
+      + '</td><td colspan="4" class="gx-sub">Going through SMS Management</td></tr>'; };
+    if (!ms.length && !pend.length) h += '<div class="gx-box">Nobody is on ' + esc(g.name) + ' yet.' + (own(g) ? '' : ' Press Add people.') + '</div>';
+    else {
+      var count = {}, inList = null;
+      ms.forEach(function(m){ count[m.pid] = (count[m.pid] || 0) + 1; });
+      if (g.list && D.lists[String(g.id)]) { inList = {}; D.lists[String(g.id)].forEach(function(p){ inList[p] = 1; }); (g.list.always || []).forEach(function(p){ inList[p] = 1; }); }
+      var rows = ms.slice().sort(function(a, b){ var pa = P(a.pid), pb = P(b.pid);
+        return ((pa && pa.last) || '~').localeCompare((pb && pb.last) || '~') || ((pa && pa.name) || '').localeCompare((pb && pb.name) || '') || a.row - b.row; });
+      h += '<div class="gx-tw"><table class="gx-t"><thead><tr><th scope="col">Person</th><th scope="col">TouchPoint login</th><th scope="col">Last signed in</th>'
+        + '<th scope="col">Sent, ' + D.days + ' days</th><th scope="col">Reply alerts</th><th scope="col"><span class="gx-sr">Actions</span></th></tr></thead><tbody>'
+        + rows.map(function(m){ return memberRow(g, m, count, inList); }).join('') + pend.map(pendRow).join('') + '</tbody></table></div>';
+    }
+    h += '<p class="gx-sub" style="margin:0">Changes go through SMS Management as you, then this page reads the group back to be sure each one stuck.</p>';
+    if (!own(g)) h += S.delGid == g.id ? delHtml(g) : S.offGid == g.id ? offAskHtml(g)
+      : '<div class="gx-endacts">' + (g.pbt && !g.off ? '<button type="button" class="gx-sec gx-sm" data-a="offask" data-g="' + g.id + '">Turn it off</button>' : '')
+        + '<button type="button" class="gx-danger gx-sm" data-a="delask" data-g="' + g.id + '">Delete this group</button></div>';
+    return h + '</div>';
+  }
+  // Deleting: hide it in TouchPoint (what SMS Management's Delete does), then,
+  // for a PoweredByText group, delete it in PoweredByText too, or TouchPoint's
+  // nightly sync brings it back turned off. Texting history always stays.
+  function delHtml(g){
+    var u = use(g), pbtToo = g.pbt && !invalid(g) && !noSvc(g) && g.ext && g.div && !sharedExt(g);
+    return '<div class="gx-del" role="group" aria-label="Delete ' + esc(g.name) + '"><b>Delete ' + esc(g.name) + '?</b><ul>'
+      + '<li>It comes off SMS Management and the inbox, the same as the Delete button there. Nobody can text from it, and TouchPoint stops taking its replies.</li>'
+      + (pbtToo ? '<li>Then it is deleted in PoweredByText too, with your rights there, so the nightly sync cannot bring it back. Its keywords stop working'
+          + (u.subs ? ' and its ' + plural(u.subs, 'subscriber') + ' are let go' : '') + '.</li>'
+        : g.pbt && sharedExt(g) && !invalid(g) && !noSvc(g) ? '<li>Another TouchPoint group is linked to the same PoweredByText group, so nothing is deleted in PoweredByText and that group keeps working.</li>'
+        : g.pbt ? '<li>PoweredByText no longer has this group, so there is nothing to delete there.</li>'
+        : '<li>Its number' + (g.nums.length ? ', ' + esc(g.nums.map(phone).join(' and ')) + ',' : '') + ' stays in your Twilio account, free to use again.</li>')
+      + '<li>The texts it sent and received stay in the records TouchPoint keeps.</li></ul>'
+      + '<div class="gx-form"><label>Type ' + esc(g.name) + ' to delete it<input type="text" id="gxdeltyped" autocomplete="off"></label>'
+      + '<button type="button" class="gx-danger solid" data-a="delgo" data-g="' + g.id + '">Delete it</button>'
+      + '<button type="button" class="gx-link" data-a="delcancel">Cancel</button></div></div>';
+  }
+  function delGroup(g){
+    var typed = val('gxdeltyped');
+    if (typed.toLowerCase() != g.name.toLowerCase()) return say('Type the group name, ' + g.name + ', exactly to delete it.', true);
+    var pbtToo = g.pbt && !invalid(g) && !noSvc(g) && g.ext && g.div && !sharedExt(g), gid = g.id, name = g.name;
+    running = true; say('Deleting ' + name + ' on SMS Management...');
+    tp('/SMSManagement/GroupHide?groupId=' + gid).then(function(){
+      load(function(){
+        var hidden = !G(gid), log = [{group: name, change: 'On SMS Management: yes -> deleted (hidden; texting history kept)', ok: hidden}];
+        if (!hidden) {
+          running = false; S.bad = true;
+          S.msg = name + ' was not deleted. TouchPoint may have signed you out: reload the page and try again. Nothing was deleted in PoweredByText.';
+          post({action: 'gx_log', items: JSON.stringify(log)}, function(){});
+          return;
+        }
+        S.open = 0; S.delGid = 0;
+        if (!pbtToo) {
+          running = false; post({action: 'gx_log', items: JSON.stringify(log)}, function(){});
+          S.bad = false; S.msg = name + ' is deleted. Its texting history stays in TouchPoint.';
+          return;
+        }
+        say(name + ' is off SMS Management. Deleting it in PoweredByText...');
+        post({action: 'grp_delete', o: g.div, g: g.ext, typed: typed}, function(r){
+          running = false;
+          post({action: 'gx_log', items: JSON.stringify(log)}, function(){});
+          if (r.success) say(name + ' is deleted, in TouchPoint and in PoweredByText' + (r.gone ? '' : ' (PoweredByText still listed it a moment later; check there)') + '. Its texting history stays in TouchPoint.', !r.gone);
+          else { var why = String(r.message || 'no reason given').trim(); if (!/[.!?]$/.test(why)) why += '.';
+            say(name + ' is off SMS Management, but it was not deleted in PoweredByText: ' + why
+              + ' Delete it there (PoweredByText setup, Edit this group, Delete), or the nightly sync brings it back, turned off.', true); }
+        });
+      });
+    });
+  }
+  function memberRow(g, m, count, inList){
+    var l = D.login[m.u], p = m.pid ? P(m.pid) : null, notes = [], fix = '', cls = '';
+    if (!l || !p) { notes.push(['bad', 'This login no longer exists in TouchPoint.']); cls = 'bad'; }
+    else {
+      if (p.gone) { notes.push(['bad', 'Marked deceased or archived in TouchPoint.']); cls = 'bad'; }
+      if (count[m.pid] > 1) {
+        var others = mems(g).filter(function(x){ return x.pid == m.pid && x.row != m.row; }).map(function(x){ var o = D.login[x.u]; return o ? o.un : 'a deleted login'; });
+        var dup = D.issues.filter(function(i){ return i.k == 'dup' && i.g.id == g.id && i.pid == m.pid; })[0];
+        notes.push(['warn', 'On here twice: also as ' + others.join(', ')]); cls = cls || 'warn';
+        if (dup && dup.keep && dup.keep.u == m.u) fix = '<button type="button" class="gx-pri gx-sm" data-a="keepone" data-g="' + g.id + '" data-pid="' + m.pid + '">Keep this one</button>';
+      }
+      if (m.pid == D.auto) notes.push(['', "TouchPoint's Admin login, used for automatic texts."]);
+      else {
+        var sw = staleWhy(l);
+        if (sw) { notes.push(['warn', sw]); cls = cls || 'warn'; }
+        if (!l.can) { notes.push(['bad', "Can't text from here: this login doesn't have the SendSMS role."]); cls = 'bad';
+          if (!fix && p.logins.length == 1) fix = '<button type="button" class="gx-pri gx-sm" data-a="role" data-pid="' + m.pid + '">Give SendSMS</button>'; }
+        if (inList && !inList[m.pid]) { notes.push(['warn', 'Not on its list, so applying the list takes them off.']); cls = cls || 'warn'; }
+      }
+    }
+    var sent = (D.sentBy[g.id] || {})[m.pid] || 0, a = l ? ago(l.last) : null, going = running && S.pendRm && S.pendRm[m.row];
+    if (going) { cls = 'gx-pend'; notes = [['', 'Taking off...']]; fix = ''; }
+    return '<tr class="' + cls + '"><td><b>' + esc(p ? p.name : 'Unknown') + '</b>' + notes.map(function(n){ return '<span class="gx-note ' + n[0] + '">' + esc(n[1]) + '</span>'; }).join('') + '</td>'
+      + '<td class="gx-mono">' + esc(l ? l.un : '') + '</td>'
+      + '<td' + (a != null && a > 365 ? ' class="gx-red"' : '') + '>' + esc(l ? cap(lastSeen(l).replace(/^signed in /, '')) : '') + '</td>'
+      + '<td>' + (sent ? n0(sent) : '<span class="gx-sub">0</span>') + '</td>'
+      + '<td>' + (m.pid ? '<label class="gx-check"><input type="checkbox" data-a="alert" data-g="' + g.id + '" data-pid="' + m.pid + '"' + (m.alerts ? ' checked' : '')
+        + '> ' + (m.alerts ? 'On' : 'Off') + '</label>' : '') + '</td>'
+      + '<td style="white-space:nowrap;text-align:right">' + (going ? '' : fix + ' <button type="button" class="gx-sec gx-sm" data-a="rm" data-g="' + g.id + '" data-row="' + m.row
+      + '" aria-label="Take ' + esc(who(p, l)) + ' off ' + esc(g.name) + '">Take off</button>') + '</td></tr>'
+      + (S.rmAsk == m.row && !going && p && l ? rmAskHtml(g, m, p, l) : '');
+  }
+  // Taking someone off their last texting group: ask here (not a pop-up),
+  // with the choice to take their SendSMS role away too.
+  function rmAskHtml(g, m, p, l){
+    return '<tr class="gx-ask"><td colspan="6"><div class="gx-box" style="margin:2px 0 6px;border-color:#1e3a5f"><b>Take ' + esc(who(p, l)) + ' off ' + esc(g.name) + '?</b> '
+      + '<span class="gx-sub">It is the last texting group they are on, so they will not be able to text from TouchPoint after this.</span>'
+      + '<div class="gx-form" style="margin-top:8px">' + roleOffHtml(p, S.rmRole, false) + '</div>'
+      + '<div class="gx-form" style="margin-top:8px"><button type="button" class="gx-pri gx-sm" data-a="rmgo" data-g="' + g.id + '" data-row="' + m.row + '">Take off</button>'
+      + '<button type="button" class="gx-link" data-a="rmcancel">Cancel</button></div></div></td></tr>';
+  }
+  function lookHtml(){
+    var I = D.issues, T = offLists(false), tn = T.gone.length + T.dup.length;
+    var tidy = tn ? '<div class="gx-box" style="margin-bottom:10px"><b>Tidy SMS Management</b><div class="gx-sub" style="margin:2px 0 4px">'
+      + joinAnd([T.gone.length ? plural(T.gone.length, 'group is', 'groups are') + ' gone from PoweredByText' : '', T.dup.length ? plural(T.dup.length, 'extra copy', 'extra copies') + ' of a group' : ''].filter(Boolean))
+      + ', turned off and safe to delete. <button type="button" class="gx-link" data-a="filter" data-v="off">See them under Turned off</button></div></div>' : '';
+    if (!I.length) return tidy + '<div class="gx-box">Nothing needs a look.</div>';
+    var secs = [['dup', 'On a group twice', 'One person, two TouchPoint logins, both on the same group. SMS Management shows two identical names, and its Receive Notices box only reaches one of them.'],
+                ['cant', "Can't text from their group", "Their login doesn't have the SendSMS role, so TouchPoint won't let them send."],
+                ['stale', 'Logins nobody uses', 'Locked, not approved, or not signed in for over a year, yet still on a group and maybe still getting reply alerts.'],
+                ['gone', 'No longer in TouchPoint', 'The login was deleted, or the person is marked deceased or archived.'],
+                ['off', 'Turned-off groups that still list people', 'Nobody can text from them, but the people still show on SMS Management.']];
+    var h = tidy + '<p class="gx-sub">Things that make SMS Management confusing or quietly stop someone texting. Each fix goes through SMS Management as you, then the list checks again.</p>';
+    secs.forEach(function(s){
+      var its = I.filter(function(i){ return i.k == s[0]; }); if (!its.length) return;
+      h += '<div class="gx-box" style="margin-bottom:10px"><b>' + esc(s[1]) + ' (' + its.length + ')</b><div class="gx-sub" style="margin:2px 0 4px">' + esc(s[2]) + '</div>'
+        + its.map(issueRow).join('') + '</div>'; });
+    var fixable = I.filter(function(i){ return plan(i, false); }).length;
+    return h + (fixable ? '<div class="gx-save"><div style="flex:1 1 320px"><b>Do the ' + plural(fixable, 'suggested fix', 'suggested fixes') + '</b> <span class="gx-sub">'
+      + 'Keeps the login each person used most recently, gives SendSMS where it can, and takes off the rest.</span></div>'
+      + '<button type="button" class="gx-pri" data-a="fixall">Fix all ' + fixable + '</button></div>' : '');
+  }
+  function issueRow(i){
+    var idx = D.issues.indexOf(i), g = i.g, txt = '', btn = '', alt = '';
+    if (i.k == 'dup') {
+      var p = P(i.pid);
+      txt = '<b>' + esc(p ? p.name : '') + '</b> on ' + esc(title(g)) + '<div class="gx-sub">' + esc(i.rows.map(function(m){ var l = D.login[m.u]; return l ? l.un + ' ' + lastSeen(l) : 'a deleted login'; }).join('; ')) + '</div>';
+      btn = i.keep ? 'Keep ' + i.keep.un : 'Take both off';
+    } else if (i.k == 'cant') {
+      var l2 = D.login[i.m.u], p2 = P(i.m.pid);
+      txt = '<b>' + esc(who(p2, l2)) + '</b> on ' + esc(title(g)) + '<div class="gx-sub">' + esc(cap(lastSeen(l2))) + '</div>'
+        + (i.one ? '' : '<span class="gx-note warn">Has more than one login: give SendSMS to ' + esc(l2.un) + ' in TouchPoint, on their record under Users.</span>');
+      btn = i.one ? 'Give SendSMS' : ''; alt = 'Take off ' + g.name;
+    } else if (i.k == 'stale' || i.k == 'gone') {
+      var l3 = D.login[i.m.u], p3 = i.m.pid ? P(i.m.pid) : null;
+      txt = '<b>' + esc(l3 ? who(p3, l3) : 'A deleted login') + '</b> on ' + esc(title(g)) + '<div class="gx-sub">' + esc(i.why) + '</div>';
+      btn = 'Take off ' + g.name;
+    } else if (i.k == 'off') {
+      txt = '<b>' + esc(g.name) + '</b> is ' + (invalid(g) ? 'gone from PoweredByText' : 'turned off') + ' and lists ' + plural(i.ms.length, 'person', 'people');
+      btn = 'Clear them off'; alt = invalid(g) || extraOf(g) ? '' : 'Turn it on';
+    }
+    return '<div class="gx-pcard" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:6px"><div style="flex:1 1 300px;min-width:0">' + txt + '</div>'
+      + (btn ? '<button type="button" class="gx-pri gx-sm" data-a="fix" data-i="' + idx + '">' + esc(btn) + '</button>' : '')
+      + (alt ? '<button type="button" class="gx-sec gx-sm" data-a="fixalt" data-i="' + idx + '">' + esc(alt) + '</button>' : '') + '</div>';
+  }
+  // o: {un: the one login getting the role (By person), noAlerts: true,
+  //     off: {p, already} to offer taking SendSMS away}
+  function optsHtml(roleN, o){
+    o = o || {};
+    var h = '';
+    if (roleN) h += '<label class="gx-check" style="flex:1 1 100%"><input type="checkbox" id="gxgive"' + (S.opts.give ? ' checked' : '') + '> <span>'
+      + (o.un ? 'Give login <b class="gx-mono">' + esc(o.un) + '</b> the SendSMS role in TouchPoint.'
+        : 'Give the SendSMS role in TouchPoint to the ' + plural(roleN, 'person', 'people') + ' marked "will be given the SendSMS role".')
+      + ' <span class="gx-sub">It is the role that lets someone send texts. TouchPoint also uses it for sending app notifications and announcements.</span></span></label>';
+    if (o.off) h += roleOffHtml(o.off.p, S.pp && S.pp.roleOff, o.off.already);
+    if (!o.noAlerts) h += '<label>Reply alerts for the people added<select id="gxalerts"><option value="1"' + (S.opts.alerts ? ' selected' : '') + '>On</option><option value="0"'
+      + (S.opts.alerts ? '' : ' selected') + '>Off</option></select></label>';
+    return h ? '<div class="gx-form" style="margin-top:10px;gap:8px 20px">' + h + '</div>' : '';
+  }
+  function stepHtml(g){
+    if (!g || !g.list) { S.step = 0; return listHtml(); }
+    var d = diff(g), L = g.list, roleN = 0;
+    var h = '<button type="button" class="gx-link" data-a="close">&larr; Back to the groups</button><h4 style="margin:8px 0 2px">' + esc(title(g)) + ' follows a list</h4>'
+      + '<p class="gx-sub">' + esc(L.label || '') + (L.by ? DOT + 'set by ' + esc(L.by) : '') + '. <button type="button" class="gx-link" data-a="follow" data-g="' + g.id
+      + '">Change the list</button> &nbsp; <button type="button" class="gx-link" data-a="unfollow" data-g="' + g.id + '">Stop following it</button></p>'
+      + '<p class="gx-sub">Nothing changes until you press Apply. Never add and Keep them on are remembered with the list.</p>';
+    if (d.err) return h + '<div class="gx-msg bad">The list could not be read. Change the list.</div>';
+    var adds = [];
+    h += '<div class="gx-cols"><div class="gx-box"><b style="color:#17663a">To add (' + d.add.length + ')</b>' + d.add.map(function(pid){
+        var p = P(pid), l = best(p), st = addStatus(g, p, l);
+        if (st.ok) { adds.push(pid); if (st.role) roleN++; }
+        return '<div class="gx-pcard" style="margin-top:6px"><b>' + esc(p ? p.name : pid) + '</b><div class="gx-sub">' + esc(st.txt) + '</div>'
+          + '<button type="button" class="gx-link" data-a="never" data-g="' + g.id + '" data-pid="' + pid + '">Never add</button></div>'; }).join('')
+      + (d.add.length ? '' : '<div class="gx-sub">Nobody.</div>') + '</div>'
+      + '<div class="gx-box"><b style="color:#9b2c1f">To take off (' + d.off.length + ')</b>' + d.off.map(function(pid){ var p = P(pid);
+        return '<div class="gx-pcard" style="margin-top:6px"><b>' + esc(p ? p.name : pid) + '</b><div class="gx-sub">' + ((L.never || []).indexOf(pid) > -1 ? 'Marked never' : 'Not on the list now')
+          + '</div><button type="button" class="gx-link" data-a="always" data-g="' + g.id + '" data-pid="' + pid + '">Keep them on</button></div>'; }).join('')
+      + (d.off.length ? '' : '<div class="gx-sub">Nobody.</div>') + '</div>'
+      + '<div class="gx-box"><b>Already on (' + d.keep.length + ')</b><div class="gx-sub" style="margin-top:6px">'
+      + esc(d.keep.map(function(pid){ var p = P(pid); return p ? p.name : pid; }).join(', ') || 'Nobody yet') + '</div></div></div>';
+    var n = adds.length + d.off.length, skip = d.add.length - adds.length;
+    return h + optsHtml(roleN) + '<div class="gx-save" style="margin-top:10px"><div style="flex:1 1 320px"><b>'
+      + (n ? 'Apply ' + plural(n, 'change') + ' to ' + esc(g.name) + '?' : esc(g.name) + ' is in step.') + '</b>'
+      + (skip ? ' <span class="gx-sub">' + plural(skip, 'person', 'people') + ' on the list ' + (skip == 1 ? 'has' : 'have') + ' no TouchPoint login, so ' + (skip == 1 ? 'is' : 'are') + ' left out.</span>' : '')
+      + '</div>' + (n ? '<button type="button" class="gx-pri" data-a="apply" data-g="' + g.id + '">Apply ' + plural(n, 'change') + '</button>' : '') + '</div>';
+  }
+  function applyStep(g){
+    var d = diff(g); if (!d || d.err) return;
+    var role = [], ops = [];
+    d.add.forEach(function(pid){ var p = P(pid), l = best(p), st = addStatus(g, p, l); if (!st.ok) return;
+      if (st.role && S.opts.give) role.push(pid);
+      ops.push(opAdd(g, l)); if (S.opts.alerts) ops.push(opAlerts(g, pid, true)); });
+    d.off.forEach(function(pid){ mems(g).filter(function(m){ return m.pid == pid; }).forEach(function(m){ ops.push(opRemove(g, m)); }); });
+    applyPlan(ops, role);
+  }
+  function listSave(g, lst, after){
+    post({action: 'gx_list', gid: g.id, list: lst ? JSON.stringify(lst) : ''}, function(r){
+      if (!r.success) return say(r.message, true);
+      load(after); });
+  }
+  function listEdit(g, pid, key){
+    var L = JSON.parse(JSON.stringify(g.list)), other = key == 'never' ? 'always' : 'never';
+    L[key] = (L[key] || []).filter(function(x){ return x != pid; }).concat([pid]);
+    L[other] = (L[other] || []).filter(function(x){ return x != pid; });
+    listSave(g, L, function(){ var p = P(pid); S.bad = false; S.msg = (p ? p.name : 'They') + (key == 'never' ? ' will not be added to ' : ' stays on ') + g.name + '.'; });
+  }
+
+  // ---- add people / follow a list
+  function newSheet(gid, mode){
+    var g = G(gid), L = mode == 'follow' && g && g.list ? g.list : null;
+    return {g: gid, mode: mode, src: L ? L.kind : (mode == 'follow' ? 'orgs' : 'search'), q: '', prog: (L && L.prog) || 0, div: (L && L.div) || 0,
+            orgs: (L && L.orgs) ? L.orgs.slice() : [], orgList: null, tag: (L && L.tag) || 0, rows: null, info: null, mt: (L && L.mt && L.mt.length) ? L.mt.slice() : null,
+            mtName: {}, pick: {}, login: {}, follow: mode == 'follow', busy: false, auto: !!L};
+  }
+  function treeLoad(){
+    if (S.tree || S.treeBusy) return;
+    S.treeBusy = true;
+    post({action: 'gx_tree'}, function(r){ S.treeBusy = false; if (!r.success) return say(r.message, true); S.tree = r; drawBody(); });
+  }
+  function orgsLoad(sh){
+    if (sh.orgBusy) return;
+    sh.orgBusy = true;
+    post({action: 'gx_orgs', div: sh.div}, function(r){ sh.orgBusy = false; sh.orgList = r.success ? r.orgs : []; if (!r.success) say(r.message, true); drawBody(); });
+  }
+  function sheetLoad(){
+    var sh = S.sheet, data = {action: 'gx_people', kind: sh.src};
+    if (sh.src == 'search') { sh.q = val('gxsq'); if (!sh.q) return say('Type a name.', true); data.q = sh.q; }
+    else if (sh.src == 'tag') { if (!sh.tag) return say('Pick a tag.', true); data.tag = sh.tag; }
+    else { if (!sh.prog && !sh.div) return say('Pick a program or a division.', true); data.prog = sh.prog || ''; data.div = sh.div || ''; data.orgs = sh.orgs.join(','); }
+    sh.busy = true; sh.rows = null; say(''); drawBody();
+    post(data, function(r){
+      sh.busy = false;
+      if (!r.success) { say(r.message, true); drawBody(); return; }
+      sh.rows = r.rows; sh.info = r.people;
+      Object.keys(sh.info).forEach(function(k){ sh.info[k].logins.forEach(function(l){ l.pid = sh.info[k].pid; }); });
+      if (sh.src != 'orgs') sh.mt = null;
+      drawBody(); });
+  }
+  function sheetModel(sh){
+    var by = {}, order = [], mtCount = {};
+    sh.rows.forEach(function(r){
+      var x = by[r[0]]; if (!x) { x = by[r[0]] = {pid: r[0], mts: {}, orgs: []}; order.push(r[0]); }
+      if (r[1]) { x.mts[r[1]] = r[2] || ('Member type ' + r[1]); sh.mtName[r[1]] = x.mts[r[1]]; }
+      if (r[3] && x.orgs.indexOf(r[3]) < 0) x.orgs.push(r[3]); });
+    order.forEach(function(pid){ Object.keys(by[pid].mts).forEach(function(k){ mtCount[k] = (mtCount[k] || 0) + 1; }); });
+    var keys = Object.keys(mtCount).sort(function(a, b){ return sh.mtName[a].localeCompare(sh.mtName[b]); });
+    if (sh.src == 'orgs' && sh.mt == null) {
+      var lead = keys.filter(function(k){ return /lead|teach|coach|coordinat|director|staff|host|shepherd|captain|admin|minister|pastor/i.test(sh.mtName[k]); });
+      sh.mt = (lead.length ? lead : keys).map(Number);
+    }
+    var shown = order.filter(function(pid){ return sh.src != 'orgs' || !keys.length || Object.keys(by[pid].mts).some(function(k){ return sh.mt.indexOf(+k) > -1; }); });
+    shown.sort(function(a, b){ var pa = sh.info[String(a)], pb = sh.info[String(b)]; return ((pa && pa.last) || '').localeCompare((pb && pb.last) || '') || ((pa && pa.name) || '').localeCompare((pb && pb.name) || ''); });
+    return {by: by, keys: keys, count: mtCount, shown: shown};
+  }
+  function pickLogin(sh, p){ if (!p || !p.logins.length) return null; var u = sh.login[p.pid];
+    var l = (u && p.logins.filter(function(x){ return x.u == u; })[0]) || best(p); l.pid = p.pid; return l; }
+  function sheetHtml(){
+    var sh = S.sheet, g = G(sh.g);
+    if (!g) { S.sheet = null; return listHtml(); }
+    if (sh.src != 'search' && !S.tree) treeLoad();
+    var h = '<button type="button" class="gx-link" data-a="close">&larr; Back to ' + esc(title(g)) + '</button>'
+      + '<h4 style="margin:8px 0 2px">' + (sh.mode == 'follow' ? 'Pick the list ' + esc(title(g)) + ' follows' : 'Add people to ' + esc(title(g))) + '</h4>'
+      + '<p class="gx-sub">' + (sh.mode == 'follow' ? 'Pick who belongs on ' + esc(g.name) + '. Whenever the group is opened, this page shows who to add and who to take off, and you apply it with one click. Nothing runs on its own.'
+        : 'Pick where they come from. Before anything is added you see each person, the login that will be used, and anything that would stop them texting.') + '</p>'
+      + '<div class="gx-tabs" role="group" aria-label="Where they come from">' + (sh.mode == 'follow' ? '' : seg('src', 'search', 'Search names', sh.src == 'search'))
+      + seg('src', 'orgs', 'Involvements', sh.src == 'orgs') + seg('src', 'tag', 'A tag', sh.src == 'tag') + '</div>';
+    if (sh.src == 'search') h += '<div class="gx-form"><label style="flex:1 1 300px">Name<input type="search" id="gxsq" value="' + esc(sh.q) + '" placeholder="Type a name, then Find"></label>'
+      + '<button type="button" class="gx-pri" data-a="sload">Find</button></div>';
+    else if (sh.src == 'orgs') h += orgsForm(sh);
+    else h += tagForm(sh);
+    if (sh.busy) h += '<p class="gx-sub">Looking...</p>';
+    if (sh.rows) h += previewHtml(g, sh);
+    return h;
+  }
+  function orgsForm(sh){
+    var T = S.tree; if (!T) return '<p class="gx-sub">Loading programs and divisions...</p>';
+    var divs = T.divs.filter(function(d){ return !sh.prog || d.progs.indexOf(+sh.prog) > -1; });
+    var h = '<div class="gx-form"><label>Program<select id="gxprog"><option value="0">' + (sh.div ? 'Any program' : 'Pick a program') + '</option>'
+      + T.progs.map(function(p){ return '<option value="' + p.id + '"' + (p.id == sh.prog ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></label>'
+      + '<label>Division<select id="gxdiv"><option value="0">' + (sh.prog ? 'Every division in it' : 'Pick a division') + '</option>'
+      + divs.map(function(d){ return '<option value="' + d.id + '"' + (d.id == sh.div ? ' selected' : '') + '>' + esc(d.name) + ' (' + d.n + ')</option>'; }).join('') + '</select></label>'
+      + '<button type="button" class="gx-pri" data-a="sload"' + (sh.prog || sh.div ? '' : ' disabled') + '>Show people</button></div>';
+    if (sh.div) {
+      if (!sh.orgList) { orgsLoad(sh); h += '<p class="gx-sub">Loading its involvements...</p>'; }
+      else h += '<p class="gx-sub" style="margin:8px 0 4px">' + (sh.orgs.length ? plural(sh.orgs.length, 'involvement') + ' picked. ' : 'All ' + plural(sh.orgList.length, 'involvement') + ' in the division. ')
+        + 'Tick some to use only those.</p><div class="gx-orgs">' + sh.orgList.map(function(o){ return '<label><input type="checkbox" data-a="org" value="' + o.id + '"'
+          + (sh.orgs.indexOf(o.id) > -1 ? ' checked' : '') + '> <span>' + esc(o.name) + ' <small>(' + o.n + ')</small></span></label>'; }).join('') + '</div>';
+    }
+    if (sh.auto && !sh.rows && !sh.busy) { sh.auto = false; setTimeout(sheetLoad, 0); }
+    return h;
+  }
+  function tagForm(sh){
+    var T = S.tree; if (!T) return '<p class="gx-sub">Loading your tags...</p>';
+    if (!T.tags.length) return '<p class="gx-sub">You have no tags with people in them. Tag people from a search in TouchPoint, then pick the tag here.</p>';
+    if (sh.auto && !sh.rows && !sh.busy) { sh.auto = false; setTimeout(sheetLoad, 0); }
+    return '<div class="gx-form"><label style="flex:1 1 300px">Tag<select id="gxtag"><option value="0">Pick a tag</option>' + T.tags.map(function(t){
+      return '<option value="' + t.id + '"' + (t.id == sh.tag ? ' selected' : '') + '>' + esc(t.name) + ' (' + t.n + ')' + (t.mine ? '' : ', shared with you') + '</option>'; }).join('')
+      + '</select></label><button type="button" class="gx-pri" data-a="sload"' + (sh.tag ? '' : ' disabled') + '>Show people</button></div>';
+  }
+  function previewHtml(g, sh){
+    var M = sheetModel(sh), h = '';
+    if (sh.src == 'orgs' && M.keys.length) h += '<div class="gx-sub" style="margin-top:10px;font-weight:600">Who in them</div><div class="gx-mts">' + M.keys.map(function(k){
+      return '<label><input type="checkbox" data-a="mt" value="' + k + '"' + (sh.mt.indexOf(+k) > -1 ? ' checked' : '') + '> ' + esc(sh.mtName[k]) + ' <small>(' + M.count[k] + ')</small></label>'; }).join('') + '</div>';
+    if (!M.shown.length) return h + '<div class="gx-box" style="margin-top:8px">Nobody found.' + (sh.src == 'orgs' ? ' Tick more of the kinds of people above.' : '') + '</div>';
+    if (sh.mode == 'follow') return h + '<div class="gx-box" style="margin-top:8px"><b>' + plural(M.shown.length, 'person', 'people') + ' on this list today</b><div class="gx-sub" style="margin-top:4px">'
+      + esc(M.shown.slice(0, 60).map(function(pid){ var p = sh.info[String(pid)]; return p ? p.name : pid; }).join(', ')) + (M.shown.length > 60 ? ', and ' + (M.shown.length - 60) + ' more' : '') + '</div></div>'
+      + '<div class="gx-save" style="margin-top:10px"><div style="flex:1 1 320px"><b>Save this as the list ' + esc(g.name) + ' follows?</b> <span class="gx-sub">Then you see who to add and take off; nothing changes until you press Apply.</span></div>'
+      + '<button type="button" class="gx-pri" data-a="savelist">Save the list</button></div>';
+    var nAdd = 0, nRole = 0, rows = M.shown.map(function(pid){
+      var p = sh.info[String(pid)] || null, l = pickLogin(sh, p), st = addStatus(g, p, l), on = st.ok && sh.pick[pid] !== false, x = M.by[pid];
+      if (on) { nAdd++; if (st.role) nRole++; }
+      var mt = Object.keys(x.mts).map(function(k){ return x.mts[k]; }).join(', '), where = x.orgs.slice(0, 2).join(', ') + (x.orgs.length > 2 ? ' +' + (x.orgs.length - 2) : '');
+      var sel = p && p.logins.length > 1 && st.ok ? ' <select data-a="login" data-pid="' + pid + '" aria-label="Login for ' + esc(p.name) + '">' + p.logins.map(function(y){
+        return '<option value="' + y.u + '"' + (y.u == l.u ? ' selected' : '') + '>' + esc(y.un) + ' (' + lastSeen(y) + ')</option>'; }).join('') + '</select>' : '';
+      return '<tr class="' + (st.nolog ? 'bad' : '') + '"><td>' + (st.ok ? '<input type="checkbox" data-a="pick" value="' + pid + '"' + (on ? ' checked' : '') + ' aria-label="Add ' + esc(p.name) + '">' : '') + '</td>'
+        + '<td><b>' + esc(p ? p.name : pid) + '</b>' + (mt || where ? '<span class="gx-note">' + esc([mt, where].filter(Boolean).join(DOT)) + '</span>' : '') + '</td>'
+        + '<td>' + esc(st.txt) + sel + (st.nolog ? ' <a href="/Person2/' + pid + '" target="_blank" rel="noopener">Open their record</a>' : '') + '</td></tr>'; }).join('');
+    h += '<div class="gx-tw" style="margin-top:8px"><table class="gx-t"><thead><tr><th scope="col"><span class="gx-sr">Add</span></th><th scope="col">Person</th><th scope="col">Login and status</th></tr></thead><tbody>'
+      + rows + '</tbody></table></div>' + optsHtml(nRole);
+    if (sh.src != 'search') h += '<label class="gx-check" style="margin-top:8px"><input type="checkbox" id="gxfollow"' + (sh.follow ? ' checked' : '') + '> Keep ' + esc(g.name)
+      + ' in step with this list: whenever the group is opened, new people on the list are suggested and people who left it can be taken off</label>';
+    return h + '<div class="gx-save" style="margin-top:10px"><div style="flex:1 1 320px"><b>' + plural(M.shown.length, 'person', 'people') + ' found</b> <span class="gx-sub">' + plural(nAdd, 'person', 'people')
+      + ' to add' + (!nRole ? '' : S.opts.give ? ', and ' + (nRole == 1 ? '1 of them is given' : nRole + ' of them are given') + ' the SendSMS role in TouchPoint'
+        : ', and ' + nRole + " of them can't text until they have the SendSMS role") + '</span></div><button type="button" class="gx-pri" data-a="addnow"' + (nAdd || (sh.follow && sh.src != 'search') ? '' : ' disabled') + '>'
+      + (nAdd ? 'Add ' + plural(nAdd, 'person', 'people') : 'Save the list') + '</button></div>';
+  }
+  function listFrom(sh){
+    var T = S.tree || {progs: [], divs: [], tags: []}, g = G(sh.g), was = (g && g.list) || {};
+    var keep = {always: was.always || [], never: was.never || []};
+    if (sh.src == 'tag') { var t = T.tags.filter(function(x){ return x.id == sh.tag; })[0];
+      return {kind: 'tag', tag: +sh.tag, label: 'People tagged ' + (t ? t.name : sh.tag), always: keep.always, never: keep.never}; }
+    var dv = T.divs.filter(function(x){ return x.id == sh.div; })[0], pg = T.progs.filter(function(x){ return x.id == sh.prog; })[0];
+    var where = sh.orgs.length ? (sh.orgs.length == 1 && sh.orgList ? ((sh.orgList.filter(function(o){ return o.id == sh.orgs[0]; })[0] || {}).name || '1 involvement')
+      : plural(sh.orgs.length, 'involvement') + (dv ? ' in ' + dv.name : '')) : dv ? dv.name : pg ? pg.name : '';
+    var kinds = (sh.mt || []).map(function(k){ return sh.mtName[k]; }).filter(Boolean);
+    return {kind: 'orgs', prog: sh.orgs.length || sh.div ? 0 : +sh.prog, div: sh.orgs.length ? 0 : +sh.div, orgs: sh.orgs.slice(), mt: (sh.mt || []).slice(),
+            label: where + ' (' + (kinds.length ? joinAnd(kinds) : 'everyone') + ')', always: keep.always, never: keep.never};
+  }
+  function addNow(){
+    var sh = S.sheet, g = G(sh.g), M = sheetModel(sh), ops = [], role = [];
+    M.shown.forEach(function(pid){
+      var p = sh.info[String(pid)], l = pickLogin(sh, p), st = addStatus(g, p, l);
+      if (!st.ok || sh.pick[pid] === false) return;
+      if (st.role && S.opts.give) role.push(pid);
+      ops.push(opAdd(g, l)); if (S.opts.alerts) ops.push(opAlerts(g, pid, true, p.name)); });
+    var go = function(){ S.sheet = null; S.open = g.id; S.view = 'groups'; S.filter = 'all'; S.focus = g.id; draw(); applyPlan(ops, role); };
+    if (sh.follow && sh.src != 'search') post({action: 'gx_list', gid: g.id, list: JSON.stringify(listFrom(sh))}, function(r){ if (!r.success) return say(r.message, true); go(); });
+    else go();
+  }
+
+  // ---- by person
+  function groupsOf(p){ var on = {}; D.members.forEach(function(m){ if (m.pid == p.pid) on[m.g] = 1; }); return on; }
+  // The login a person already texts with (the one on most of their groups);
+  // their groups only move to another login when someone picks one.
+  function personState(pid){
+    var p = P(pid), n = {}, usual = 0;
+    D.members.forEach(function(m){ if (m.pid == pid) n[m.u] = (n[m.u] || 0) + 1; });
+    Object.keys(n).forEach(function(u){ if (!usual || n[u] > n[usual]) usual = +u; });
+    if (!usual) { var b = best(p); usual = b ? b.u : 0; }
+    return {pid: pid, login: usual, usual: usual, picked: false, checks: groupsOf(p), alerts: {}, roleOff: false};
+  }
+  // Reply alerts wanted on a group: what was picked here, else what it is
+  // now, else on (a group they are being added to).
+  function alertWant(pp, g){
+    if (pp.alerts[g.id] !== undefined) return pp.alerts[g.id];
+    var rows = mems(g).filter(function(m){ return m.pid == pp.pid; });
+    return rows.length ? rows.some(function(m){ return m.alerts; }) : true;
+  }
+  function personHtml(){
+    if (!S.pp) {
+      var w = words(S.q), on = {};
+      D.members.forEach(function(m){ var g = G(m.g); if (m.pid && g && !own(g) && !g.off) (on[m.pid] = on[m.pid] || {})[m.g] = 1; });
+      var all = Object.keys(D.people).map(function(k){ return D.people[k]; }).filter(function(p){ return p.logins.length && !p.gone && p.pid != D.auto; });
+      var hits = all.filter(function(p){ var hay = (p.name + ' ' + p.logins.map(function(l){ return l.un; }).join(' ')).toLowerCase();
+        return w.every(function(x){ return hay.indexOf(x) > -1; }); }).sort(function(a, b){ return (a.last + ' ' + a.name).localeCompare(b.last + ' ' + b.name); });
+      var onSome = hits.filter(function(p){ return on[p.pid]; }), onNone = hits.filter(function(p){ return !on[p.pid]; });
+      var hit = function(p){
+        var gs = Object.keys(on[p.pid] || {}).map(function(id){ return title(G(+id)); }).sort();
+        return '<button type="button" class="gx-hit" data-a="pick1" data-pid="' + p.pid + '"><b>' + esc(p.name) + '</b><span class="gx-sub">'
+          + (gs.length ? esc(gs.slice(0, 3).join(', ') + (gs.length > 3 ? ', and ' + (gs.length - 3) + ' more' : '')) : 'On no texting group')
+          + DOT + 'login ' + esc(p.logins.map(function(l){ return l.un; }).join(', ')) + '</span></button>'; };
+      var list = function(ps){ return ps.slice(0, 80).map(hit).join('') + (ps.length > 80 ? '<p class="gx-sub">' + (ps.length - 80) + ' more. Type more of the name.</p>' : ''); };
+      var h = '<p class="gx-sub">Everyone on a texting group. Pick someone to see and change all their groups at once.</p>'
+        + (onSome.length ? '<div class="gx-hits">' + list(onSome) + '</div>' : '<div class="gx-box">' + (w.length ? 'Nobody on a group matches.' : 'Nobody is on a texting group yet.') + '</div>');
+      if (onNone.length) h += '<details class="gx-none"' + (w.length && !onSome.length ? ' open' : '') + '><summary>Have the SendSMS role but are on no group (' + onNone.length + ')</summary>'
+        + '<p class="gx-sub">They cannot text from anywhere until they are on a group. Pick someone to add them to groups, or take SendSMS away in TouchPoint if they no longer need it.</p>'
+        + '<div class="gx-hits">' + list(onNone) + '</div></details>';
+      return h + (w.length ? '<p class="gx-sub" style="margin-top:10px">Someone with no SendSMS role and on no group is added from a group: open it and press Add people.</p>' : '');
+    }
+    var pp = S.pp, p = P(pp.pid);
+    if (!p) { S.pp = null; return personHtml(); }
+    var l = p.logins.filter(function(x){ return x.u == pp.login; })[0] || best(p), was = groupsOf(p), pl = personPlan();
+    var h = '<button type="button" class="gx-link" data-a="pback">&larr; Everyone</button><div class="gx-box" style="margin:8px 0 10px"><h4>' + esc(p.name) + '</h4>';
+    if (p.logins.length > 1) h += '<div class="gx-sub" style="margin:4px 0">' + esc(p.name) + ' has ' + p.logins.length + ' TouchPoint logins. Which one texts?</div>'
+      + p.logins.map(function(x){ return '<label class="gx-check" style="padding:3px 0"><input type="radio" name="gxplogin" data-a="plogin" value="' + x.u + '"' + (x.u == l.u ? ' checked' : '')
+        + '> <span><b class="gx-mono">' + esc(x.un) + '</b> <span class="gx-sub">' + esc(lastSeen(x)) + (x.can ? '' : DOT + 'no SendSMS') + (x.locked ? DOT + 'locked' : '') + '</span></span></label>'; }).join('');
+    else h += '<div class="gx-sub" style="margin-top:4px">Login <b class="gx-mono">' + esc(l.un) + '</b>' + DOT + esc(lastSeen(l)) + '</div>';
+    h += '<div style="margin-top:6px">' + (l.can ? pill('Can text: has SendSMS', 'ok') : pill("Can't text yet: no SendSMS on this login", 'bad')) + '</div></div>';
+    var others = Object.keys(D.people).map(function(k){ return D.people[k]; }).filter(function(x){ return x.pid != p.pid && Object.keys(groupsOf(x)).length; })
+      .sort(function(a, b){ return (a.last + a.name).localeCompare(b.last + b.name); });
+    h += '<div class="gx-form" style="margin-bottom:10px"><label>Give ' + esc(p.name) + ' the same groups as<select id="gxcopy">' + others.map(function(x){
+      return '<option value="' + x.pid + '">' + esc(x.name) + '</option>'; }).join('') + '</select></label><button type="button" class="gx-sec" data-a="copy">Copy</button></div><div class="gx-pgrid">';
+    D.groups.filter(function(g){ return !own(g) && !g.off; }).sort(function(a, b){ return title(a).toLowerCase().localeCompare(title(b).toLowerCase()); }).forEach(function(g){
+      var want = !!pp.checks[g.id], d = g.list ? diff(g) : null, lst = D.lists[String(g.id)] || [];
+      var aw = alertWant(pp, g), aWas = mems(g).some(function(m){ return m.pid == p.pid && m.alerts; });
+      var chg = want != !!was[g.id] || (want && was[g.id] && aw != aWas);
+      var onList = g.list && (lst.indexOf(p.pid) > -1 || (g.list.always || []).indexOf(p.pid) > -1) && (g.list.never || []).indexOf(p.pid) < 0;
+      h += '<div class="gx-pcard' + (chg ? ' chg' : '') + '"><label class="gx-check"><input type="checkbox" data-a="pg" value="' + g.id + '"' + (want ? ' checked' : '') + '> <span><b>'
+        + esc(title(g)) + '</b><br><small>' + esc([about(g), svc(g)].filter(Boolean).join(DOT)) + '</small></span></label>'
+        + (want ? '<label class="gx-check gx-palert"><input type="checkbox" data-a="pa" value="' + g.id + '"' + (aw ? ' checked' : '') + '> Reply alerts ' + (aw ? 'on' : 'off') + '</label>' : '')
+        + (chg && running ? '<span class="gx-saving">Saving...</span>' : '')
+        + (g.list ? '<span class="gx-note' + (onList && !want ? ' warn' : '') + '">' + (onList ? (want ? 'On its list' : 'On its list, so applying the list puts them back. Use Never add there.') : 'Follows a list ' + esc(p.name) + ' is not on') + '</span>' : '')
+        + '</div>'; });
+    h += '</div>';
+    var n = pl.ops.length + (pl.roleOff ? 1 : 0), txt = [], gn = function(g){ return g.name; };
+    if (pl.adds.length) txt.push('add to ' + joinAnd(pl.adds.map(function(g){ return g.name + (alertWant(pp, g) ? '' : ' (no reply alerts)'); })));
+    if (pl.offs.length) txt.push('take off ' + joinAnd(pl.offs.map(gn)));
+    if (pl.moves.length) txt.push('switch ' + joinAnd(pl.moves.map(gn)) + ' to ' + l.un);
+    if (pl.alOn.length) txt.push('turn reply alerts on for ' + joinAnd(pl.alOn.map(gn)));
+    if (pl.alOff.length) txt.push('turn reply alerts off for ' + joinAnd(pl.alOff.map(gn)));
+    var role = !l.can && p.logins.length == 1 && (pl.adds.length || pl.moves.length) ? 1 : 0;
+    if (role && S.opts.give) txt.push('give login ' + l.un + ' the SendSMS role in TouchPoint');
+    if (pl.roleOff) txt.push('take the SendSMS role from login ' + l.un);
+    var already = !Object.keys(was).length;
+    return h + optsHtml(role, {un: l.un, noAlerts: true, off: pl.canOff ? {p: p, already: already} : null})
+      + '<div class="gx-save" style="margin-top:10px"><div style="flex:1 1 320px"><b>' + (txt.length ? cap(joinAnd(txt)) + '.' : 'No changes yet.') + '</b>'
+      + (role && !S.opts.give ? ' <span class="gx-sub">' + esc(l.un) + " can't send texts until it has the SendSMS role.</span>" : '')
+      + (!l.can && p.logins.length > 1 && (pl.adds.length || pl.moves.length) ? ' <span class="gx-sub">' + esc(l.un) + ' has no SendSMS: give it in TouchPoint, on their record under Users.</span>' : '')
+      + '</div><button type="button" class="gx-sec" data-a="pundo"' + (n ? '' : ' disabled') + '>Undo</button><button type="button" class="gx-pri" data-a="psave"' + (n ? '' : ' disabled') + '>Save changes</button></div>';
+  }
+  function personPlan(){
+    var pp = S.pp, p = P(pp.pid), l = p.logins.filter(function(x){ return x.u == pp.login; })[0] || best(p), ops = [], adds = [], offs = [], moves = [];
+    var alOn = [], alOff = [], gone = [];
+    D.groups.forEach(function(g){
+      if (own(g) || g.off) return;
+      var rows = mems(g).filter(function(m){ return m.pid == p.pid; }), want = !!pp.checks[g.id];
+      var aw = alertWant(pp, g), had = rows.some(function(m){ return m.alerts; });
+      if (want && !rows.length) { adds.push(g); ops.push(opAdd(g, l)); if (aw) ops.push(opAlerts(g, p.pid, true)); }
+      else if (!want && rows.length) { offs.push(g); rows.forEach(function(m){ gone.push(m.row); ops.push(opRemove(g, m)); }); }
+      else if (want && pp.picked && rows.some(function(m){ return m.u != l.u; })) {
+        moves.push(g);
+        if (!rows.some(function(m){ return m.u == l.u; })) ops.push(opAdd(g, l));
+        rows.filter(function(m){ return m.u != l.u; }).forEach(function(m){ ops.push(opRemove(g, m)); });
+        ops.push(opAlerts(g, p.pid, aw));   // a new row starts with alerts off
+        if (aw != had) (aw ? alOn : alOff).push(g);
+      }
+      else if (want && rows.length && aw != had) { (aw ? alOn : alOff).push(g); ops.push(opAlerts(g, p.pid, aw)); }
+    });
+    // Off their last group (or on none already): SendSMS can come off too.
+    var canOff = !adds.length && !moves.length && roleOffOk(p) && lastGroup(p.pid, gone);
+    return {ops: ops, adds: adds, offs: offs, moves: moves, alOn: alOn, alOff: alOff, l: l, p: p, canOff: canOff, roleOff: canOff && !!pp.roleOff};
+  }
+
+  // ---- new group
+  function newHtml(){
+    var ng = S.newg, svcs = [], h = '<button type="button" class="gx-link" data-a="close">&larr; Back to the groups</button><h4 style="margin:8px 0 2px">New texting group</h4>';
+    if (D.pbt) svcs.push('pbt');
+    if (D.tw) svcs.push('tw');
+    if (!svcs.length) return h + '<div class="gx-box">Neither PoweredByText nor Twilio is set up in TouchPoint Settings, so there is nowhere to make a group.</div>';
+    if (svcs.indexOf(ng.svc) < 0) ng.svc = svcs[0];
+    if (svcs.length > 1) h += '<div class="gx-tabs" role="group" aria-label="Texting service">' + seg('nsvc', 'pbt', 'PoweredByText', ng.svc == 'pbt') + seg('nsvc', 'tw', 'Twilio', ng.svc == 'tw') + '</div>';
+    if (ng.svc == 'pbt') return h + pbtNewHtml(ng);
+    if (!ng.nums && !ng.err && !ng.busy) { ng.busy = true; post({action: 'gx_twnums'}, function(r){ ng.busy = false; if (r.success) ng.nums = r.numbers; else ng.err = r.message; drawBody(); }); }
+    h += '<div class="gx-box"><p class="gx-sub" style="margin:0 0 10px">Twilio has no groups of its own: the group is made in TouchPoint and given one of your Twilio numbers.</p>'
+      + '<div class="gx-form"><label style="flex:1 1 220px">Group name<input type="text" id="gxnname" data-k="name" maxlength="60" value="' + esc(ng.name || '') + '"></label>'
+      + '<label style="flex:1 1 220px">Ministry<input type="text" id="gxnmin" data-k="min" list="gxprogs2" maxlength="80" value="' + esc(ng.min || '') + '"></label>'
+      + '<datalist id="gxprogs2">' + D.progs.map(function(p){ return '<option value="' + esc(p[1]) + '">'; }).join('') + '</datalist>'
+      + '<label style="flex:1 1 100%">Description<input type="text" id="gxndesc" data-k="desc" maxlength="200" value="' + esc(ng.desc || '') + '"></label></div>'
+      + '<div class="gx-sub" style="font-weight:600;margin:10px 0 4px">Number it texts from</div>';
+    if (ng.err) h += '<div class="gx-msg bad">' + esc(ng.err) + '</div>';
+    else if (!ng.nums) h += '<p class="gx-sub">Reading your numbers from Twilio...</p>';
+    else if (!ng.nums.length) h += '<p class="gx-sub">This Twilio account has no numbers. Buy one in Twilio first.</p>';
+    else h += ng.nums.map(function(n){ var used = !!n.usedBy;
+      return '<label class="gx-check" style="padding:5px 0' + (used ? ';color:#9ca3af' : '') + '"><input type="radio" name="gxnnum" data-a="nnum" value="' + n.num + '"' + (used ? ' disabled' : '')
+        + (ng.num == n.num ? ' checked' : '') + '> <span><b>' + esc(phone(n.num)) + '</b>' + (n.name && n.name != phone(n.num) ? ' ' + esc(n.name) : '') + DOT
+        + (used ? 'used by ' + esc(n.usedBy) : 'not used by a group' + DOT + (n.replies ? 'replies go to TouchPoint'
+          : '<span class="gx-red">replies go somewhere else: in Twilio, set its incoming message address to TouchPoint</span>')) + '</span></label>'; }).join('')
+      + '<p class="gx-sub">Numbers in your Twilio account, read with the Twilio login in TouchPoint Settings. To get another number, buy it in Twilio first.</p>';
+    return h + '<div class="gx-save" style="margin-top:10px"><div style="flex:1 1 320px"><b>Make the group in TouchPoint</b> <span class="gx-sub">Then add the people who can text from it.</span></div>'
+      + '<button type="button" class="gx-pri" data-a="twmake">Create</button></div></div>';
+  }
+  // A new PoweredByText group, start to finish on this page: made in
+  // PoweredByText (grp_create, by the admin's rights there), linked in
+  // TouchPoint and turned on, its ministry set, then Add people.
+  function divNums(unit){
+    var seen = {}, out = [], u = String(unit || '').toLowerCase();
+    D.groups.forEach(function(g){ if (g.pbt && g.div == u) g.nums.forEach(function(n){ if (!seen[n]) { seen[n] = 1; out.push(n); } }); });
+    return out;
+  }
+  function pbtNewHtml(ng){
+    if (!ng.units && !ng.err && !ng.busy) {
+      ng.busy = true;
+      post({action: 'gx_pbtunits'}, function(r){
+        ng.busy = false;
+        if (!r.success) ng.err = r.message; else if (!r.ok) ng.err = r.reason; else {
+          ng.units = r.units;
+          if (!ng.unit) {   // the division most groups here use
+            var n = {}; D.groups.forEach(function(g){ if (g.pbt && g.div) n[g.div] = (n[g.div] || 0) + 1; });
+            var best = r.units.slice().sort(function(a, b){ return (n[b.id.toLowerCase()] || 0) - (n[a.id.toLowerCase()] || 0); })[0];
+            ng.unit = best ? best.id : '';
+          }
+        }
+        drawBody(); });
+    }
+    var h = '<div class="gx-box">';
+    if (ng.err) return h + '<div class="gx-msg bad">' + esc(ng.err) + '</div><p class="gx-sub" style="margin:0">Making a PoweredByText group here uses your rights in PoweredByText: '
+      + 'Account Admins can add groups in any division, Division Admins in their own.</p></div>';
+    if (!ng.units) return h + '<p class="gx-sub" style="margin:0">Checking your rights in PoweredByText...</p></div>';
+    var nums = divNums(ng.unit), unitName = (ng.units.filter(function(u){ return u.id == ng.unit; })[0] || {}).name || '';
+    return h + '<p class="gx-sub" style="margin:0 0 10px">Made in PoweredByText with your rights there, then linked in TouchPoint and turned on, so you can add people right away.</p>'
+      + '<div class="gx-form">'
+      + (ng.units.length > 1 ? '<label style="flex:1 1 220px">PoweredByText division<select id="gxndiv">' + ng.units.map(function(u){
+          return '<option value="' + esc(u.id) + '"' + (u.id == ng.unit ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select></label>'
+        : '<div style="flex:1 1 220px" class="gx-sub">PoweredByText division: <b>' + esc(unitName) + '</b></div>')
+      + '<label style="flex:1 1 220px">Group name<input type="text" id="gxnname" data-k="name" maxlength="60" value="' + esc(ng.name || '') + '"></label>'
+      + '<label style="flex:1 1 220px">Ministry<input type="text" data-k="min" list="gxprogs2" maxlength="80" value="' + esc(ng.min || '') + '"></label>'
+      + '<datalist id="gxprogs2">' + D.progs.map(function(p){ return '<option value="' + esc(p[1]) + '">'; }).join('') + '</datalist>'
+      + '<label style="flex:1 1 100%">Description<input type="text" data-k="desc" maxlength="200" value="' + esc(ng.desc || '') + '"></label>'
+      + '<label style="flex:1 1 170px">Keyword people text to join (optional)<input type="text" data-k="kw" id="gxnkw" maxlength="12" value="' + esc(ng.kw || '') + '"></label>'
+      + '<label style="flex:2 1 300px">Reply when someone texts the keyword<input type="text" data-k="reply" maxlength="300" value="' + esc(ng.reply || '') + '"></label></div>'
+      + '<div class="gx-sub" id="gxkwst" style="margin-top:4px">' + (ng.kwNote || '') + '</div>'
+      + '<div class="gx-box" style="margin-top:10px;background:#f7f8fb"><b>Texts come from ' + esc(nums.length ? nums.map(phone).join(' and ') : 'the numbers PoweredByText gave this division')
+      + '</b><div class="gx-sub">PoweredByText gives every group in a division the same numbers, so picking the division picks the numbers. '
+      + 'A different number means a different division, which PoweredByText sets up.</div></div>'
+      + '<div class="gx-save" style="margin-top:10px"><div style="flex:1 1 320px"><b>Make the group</b> <span class="gx-sub">In PoweredByText, then linked in TouchPoint, then you add people.</span></div>'
+      + '<button type="button" class="gx-pri" data-a="pbtmake">Create</button></div></div>';
+  }
+  function kwCheckNew(){
+    var ng = S.newg, w = (ng.kw || '').trim();
+    if (!w) { ng.kwNote = ''; var e0 = document.getElementById('gxkwst'); if (e0) e0.innerHTML = ''; return; }
+    if (!/^[A-Za-z0-9]{2,12}$/.test(w)) { ng.kwNote = '<span class="gx-red">A keyword is 2 to 12 letters and numbers, no spaces.</span>'; }
+    else post({action: 'grp_kw_check', word: w, g: ''}, function(r){
+      if (!S.newg || (S.newg.kw || '').trim() != w || !r.success) return;
+      ng.kwNote = r.free ? esc(r.word) + ' is not used by any group in your account. On a shared number like 84727, PoweredByText also checks other churches when it saves.'
+        : '<span class="gx-red">' + esc(r.why) + '</span>';
+      var e1 = document.getElementById('gxkwst'); if (e1) e1.innerHTML = ng.kwNote; });
+    var e2 = document.getElementById('gxkwst'); if (e2) e2.innerHTML = ng.kwNote || 'Checking ' + esc(w.toUpperCase()) + '...';
+  }
+  function pbtMake(){
+    var ng = S.newg;
+    if (!ng.unit) return say('Pick the PoweredByText division.', true);
+    if (!ng.name) return say('Give the group a name.', true);
+    if (ng.kw && !/^[A-Za-z0-9]{2,12}$/.test(ng.kw)) return say('A keyword is 2 to 12 letters and numbers, no spaces.', true);
+    if (D.groups.some(function(g){ return g.name.toLowerCase() == ng.name.toLowerCase(); })) return say('A group with that name is already on SMS Management.', true);
+    running = true; say('Making ' + ng.name + ' in PoweredByText...');
+    post({action: 'grp_create', o: ng.unit, gdata: JSON.stringify({name: ng.name, description: ng.desc || '', tags: [], keyword: ng.kw || '',
+          reply: ng.reply || '', chat: true, autoReply: false, autoReplyText: ''})}, function(r){
+      if (!r.success || !r.created) {
+        running = false;
+        var why = r.success ? (r.steps || []).filter(function(x){ return !x.ok; }).map(function(x){ return x.msg; }).join(' ') : r.message;
+        return say(ng.name + ' was not made: ' + (why || 'PoweredByText said no.'), true);
+      }
+      var notes = (r.steps || []).filter(function(x){ return !x.ok; }).map(function(x){ return x.step + ': ' + x.msg; });
+      say(ng.name + ' is made in PoweredByText. Linking it in TouchPoint...');
+      window.gxLinkPbt({name: ng.name, description: ng.desc || '', ext: r.groupId, unit: ng.unit}, function(res){
+        var fin = function(){ load(function(){
+          running = false; S.newg = null; S.view = 'groups'; S.filter = 'all';
+          if (res.gid) { S.open = res.gid; S.sheet = newSheet(res.gid, 'add'); }
+          S.bad = !res.ok || notes.length > 0;
+          S.msg = ng.name + ' is made in PoweredByText' + (res.ok ? ', linked in TouchPoint and turned on. Now add the people who can text from it.'
+            : '. ' + res.msg + ' If it is not linked, TouchPoint adds it turned off at its next sync; turn it on here then.')
+            + (notes.length ? ' Also: ' + notes.join(' ') : ''); }); };
+        if (res.gid && ng.min) post({action: 'gx_meta', gid: res.gid, min: ng.min}, fin); else fin();
+      });
+    });
+  }
+  function twMake(){
+    var ng = S.newg;
+    if (!ng.name) return say('Give the group a name.', true);
+    if (D.groups.some(function(g){ return g.name.toLowerCase() == ng.name.toLowerCase(); })) return say('A group with that name is already on SMS Management.', true);
+    if (!ng.num) return say('Pick the number it texts from.', true);
+    var before = {}; D.groups.forEach(function(g){ before[g.id] = 1; });
+    running = true; say('Making ' + ng.name + ' on SMS Management...');
+    tp('/SMSManagement/GroupCreate?name=' + enc(ng.name) + '&mbtgroupid=&description=' + enc(ng.desc || '') + '&groupType=Twilio&systemFlag=false&oneTimeCodeFlag=false&campus=').then(function(){
+      load(function(){
+        var g = D.groups.filter(function(x){ return !before[x.id] && !x.pbt && x.name == ng.name; })[0];
+        if (!g) { running = false; S.bad = true; S.msg = 'TouchPoint did not make the group. TouchPoint may have signed you out: reload the page and try again.'; return; }
+        var gid = g.id;
+        tp('/SMSManagement/NumberAdd?groupID=' + gid + '&newNumber=' + enc('+1' + ng.num)).then(function(){
+          var fin = function(){ load(function(){
+            running = false;
+            var gg = G(gid), ok = !!gg && gg.nums.some(function(n){ return n.replace(/\D/g, '').slice(-10) == ng.num; });
+            post({action: 'gx_log', items: JSON.stringify([{group: ng.name, change: 'Group:  -> made on SMS Management (Twilio)', ok: true},
+              {group: ng.name, change: 'Number:  -> ' + phone(ng.num), ok: ok}])}, function(){});
+            S.newg = null; S.open = gid; S.view = 'groups'; S.filter = 'all';
+            S.bad = !ok; S.msg = ok ? ng.name + ' is made and texts from ' + phone(ng.num) + '. Now add the people who can text from it.'
+              : ng.name + ' is made, but its number did not stick. Add the number on SMS Management.';
+            S.sheet = newSheet(gid, 'add'); }); };
+          if (ng.min) post({action: 'gx_meta', gid: gid, min: ng.min}, fin); else fin();
+        });
+      });
+    });
+  }
+  function goSetup(andNew){
+    var a = document.querySelector('#txapp nav.adm a[data-p="setup"]'); if (a) a.click();
+    if (!andNew) return;
+    var tries = 0;
+    (function wait(){
+      var b = document.getElementById('gnewbtn');
+      if (b) { b.click(); var s = document.getElementById('suedit'); if (s && s.scrollIntoView) s.scrollIntoView({block: 'start'}); return; }
+      if (tries == 0) { var r = document.getElementById('surun'); if (r && !r.disabled) r.click(); }
+      if (++tries < 80) setTimeout(wait, 500);
+    })();
+  }
+
+  // ---- for PoweredByText setup's New group: link it in TouchPoint, then add people
+  window.gxLinkPbt = function(info, cb){
+    var ext = String(info.ext || '').toLowerCase();
+    var go = function(){
+      tp('/SMSManagement/GroupCreate?name=' + enc(info.name) + '&mbtgroupid=' + enc(info.ext) + '&description=' + enc(info.description || '')
+        + '&groupType=PoweredByText&systemFlag=false&oneTimeCodeFlag=false&campus=' + enc(info.unit)).then(function(){
+        load(function(){
+          var g = D.groups.filter(function(x){ return x.pbt && x.ext == ext; })[0];
+          if (!g) { cb({ok: false, msg: 'TouchPoint did not link it. TouchPoint may have signed you out: reload the page and try again, or link it on SMS Management.'}); return; }
+          var fin = function(ok){ post({action: 'gx_log', items: JSON.stringify([{group: g.name, change: 'Linked in TouchPoint:  -> yes', ok: ok}])}, function(){});
+            cb({ok: ok, gid: g.id, msg: ok ? 'Linked in TouchPoint, and turned on.' : 'Linked, but it is still turned off on SMS Management. Turn it on there.'}); };
+          if (!g.off) return fin(true);
+          tp('/SMSManagement/DisableChanged?disabled=false&groupid=' + g.id).then(function(){ load(function(){ var gg = G(g.id); fin(!!gg && !gg.off); }); });
+        });
+      });
+    };
+    if (D) go(); else load(go);
+  };
+  window.gxGo = function(gid){
+    S.view = 'groups'; S.filter = 'all'; S.q = ''; S.open = gid; S.step = 0; S.newg = null; S.sheet = null; S.pendingSheet = gid;
+    var a = document.querySelector('#txapp nav.adm a[data-p="groups"]'); if (a) a.click();
+  };
+  window.gxOpen = function(){
+    load(function(){ if (S.pendingSheet) { S.sheet = newSheet(S.pendingSheet, 'add'); S.pendingSheet = 0; } });
+  };
+
+  // ---- events
+  function after(fn){ return function(){ if (!running) fn(); else say('Still working on the last change. Wait a moment.', true); }; }
+  root.addEventListener('click', function(e){
+    var b = e.target.closest ? e.target.closest('[data-a]') : null;
+    if (!b || !root.contains(b) || b.tagName == 'INPUT' || b.tagName == 'SELECT' || b.disabled) return;
+    var a = b.getAttribute('data-a'), gid = +b.getAttribute('data-g') || 0, pid = +b.getAttribute('data-pid') || 0, v = b.getAttribute('data-v'), g = G(gid);
+    var busyOk = {view: 1, filter: 1, open: 1, close: 1, minedit: 1, pick1: 1, pback: 1, src: 1, nsvc: 1, pbtsetup: 1, gopbt: 1, tipoff: 1, seemin: 1,
+                  offcancel: 1, bulkcancel: 1, rmcancel: 1, chk: 1, numaddcancel: 1, numrmcancel: 1};
+    if (running && !busyOk[a]) return say('Still working on the last change. Wait a moment.', true);
+    if (a == 'view') { S.view = v; S.q = ''; S.pp = null; S.filter = 'all'; say(''); draw(); }
+    else if (a == 'filter') { S.filter = v; S.open = 0; draw(); }
+    else if (a == 'open') { S.open = S.open == gid ? 0 : gid; S.minEdit = 0; S.delGid = 0; S.offGid = 0; drawBody();
+      var row = document.getElementById('gxrow' + gid); if (row && S.open && row.scrollIntoView) row.scrollIntoView({block: 'nearest'}); }
+    else if (a == 'new') { S.newg = {}; say(''); draw(); }
+    else if (a == 'close') { var back = S.sheet ? S.sheet.g : S.step; S.sheet = null; S.step = 0; S.newg = null; if (back) S.open = back; draw(); }
+    else if (a == 'sheet') { S.sheet = newSheet(gid, 'add'); say(''); draw(); }
+    else if (a == 'follow') { S.sheet = newSheet(gid, 'follow'); S.step = 0; say(''); draw(); }
+    else if (a == 'step') { S.step = gid; say(''); draw(); }
+    else if (a == 'unfollow') { if (confirm('Stop following the list? Nobody is added or taken off.'))
+      listSave(g, null, function(){ S.step = 0; S.open = gid; S.bad = false; S.msg = g.name + ' no longer follows a list.'; }); }
+    else if (a == 'apply') applyStep(g);
+    else if (a == 'never' || a == 'always') listEdit(g, pid, a);
+    else if (a == 'minedit') { S.minEdit = gid; drawBody(); var mi = document.getElementById('gxmin'); if (mi) mi.focus(); }
+    else if (a == 'minsave') { var mv = val('gxmin');
+      post({action: 'gx_meta', gid: gid, min: mv}, function(r){ if (!r.success) return say(r.message, true);
+        load(function(){ S.minEdit = 0; S.bad = false;
+          // Grouped by ministry, the group moves: close it and show where it went.
+          if (S.sort == 'min') { S.open = 0; S.flash = gid; }
+          S.msg = mv ? g.name + ' is now under ' + mv + '.' : g.name + ' no longer has a ministry.'; }); }); }
+    else if (a == 'rm') { var m = mems(g).filter(function(x){ return x.row == +b.getAttribute('data-row'); })[0];
+      if (!m) return;
+      if (m.pid && D.login[m.u] && roleOffOk(P(m.pid)) && lastGroup(m.pid, [m.row])) { S.rmAsk = m.row; S.rmRole = false; drawBody(); return; }
+      if (confirm('Take ' + (D.login[m.u] ? who(P(m.pid), D.login[m.u]) : 'this deleted login') + ' off ' + g.name + '?')) run([opRemove(g, m)]); }
+    else if (a == 'rmgo') { var m4 = mems(g).filter(function(x){ return x.row == +b.getAttribute('data-row'); })[0], off = !!S.rmRole;
+      S.rmAsk = 0;
+      if (m4) { var rp = m4.pid;
+        run([opRemove(g, m4)], function(items){ if (off && items.every(function(x){ return x.ok; })) takeRole([rp], S.msg); }); } }
+    else if (a == 'rmcancel') { S.rmAsk = 0; drawBody(); }
+    else if (a == 'role') applyPlan([], [pid]);
+    else if (a == 'keepone') { var dup = D.issues.filter(function(i){ return i.k == 'dup' && i.g.id == gid && i.pid == pid; })[0]; if (dup) { var pl0 = plan(dup); applyPlan(pl0.ops, pl0.role); } }
+    else if (a == 'fix' || a == 'fixalt') { var pl1 = plan(D.issues[+b.getAttribute('data-i')], a == 'fixalt'); if (pl1) applyPlan(pl1.ops, pl1.role); }
+    else if (a == 'fixall') { var ops = [], role = [];
+      D.issues.forEach(function(i){ var pl2 = plan(i, false); if (pl2) { ops = ops.concat(pl2.ops); role = role.concat(pl2.role); } });
+      if (confirm('Make ' + plural(ops.length + role.length, 'change') + '?')) applyPlan(ops, role); }
+    else if (a == 'turn') run([opTurn(g, v == '1')]);
+    else if (a == 'tipoff') { try { localStorage.setItem('txgroups.tipmin', '1'); } catch(e) {} drawBody(); }
+    else if (a == 'seemin') { S.sort = 'min'; S.sortChosen = true; S.open = 0; draw(); }
+    else if (a == 'defsort') { var want = S.sort;
+      post({action: 'gx_pref', sort: want}, function(r){ if (!r.success) return say(r.message, true);
+        D.defaultSort = want; S.bad = false; S.msg = 'Groups now opens ' + (want == 'min' ? 'grouped by ministry' : 'by group name') + ' for everyone with Admin tools.'; draw(); }); }
+    else if (a == 'delask') { S.delGid = gid; say(''); drawBody(); var di = document.getElementById('gxdeltyped'); if (di) { di.scrollIntoView({block: 'center'}); di.focus(); } }
+    else if (a == 'delcancel') { S.delGid = 0; drawBody(); }
+    else if (a == 'offask') { S.offGid = gid; S.delGid = 0; say(''); drawBody(); }
+    else if (a == 'offcancel') { S.offGid = 0; drawBody(); }
+    else if (a == 'offgo') { S.offGid = 0;
+      run([opTurn(g, false)], function(items){ if (items[0].ok) { S.open = 0; S.msg = g.name + ' is turned off. It is under Turned off, where Turn it on brings it back.'; } }); }
+    else if (a == 'chk') runCheck();
+    else if (a == 'numadd') { S.numPick = {gid: gid}; S.numAsk = 0; say(''); drawBody();
+      post({action: 'gx_twnums'}, function(r){ if (!S.numPick || S.numPick.gid != gid) return;
+        if (r.success) S.numPick.nums = r.numbers; else S.numPick.err = r.message; drawBody(); }); }
+    else if (a == 'numaddcancel') { S.numPick = null; drawBody(); }
+    else if (a == 'numgo') { var sel = S.numPick && S.numPick.sel; if (!sel) return say('Pick the number to add.', true);
+      S.numPick = null; run([opNumAdd(g, '+1' + sel)]); }
+    else if (a == 'numrm') { S.numAsk = +b.getAttribute('data-id'); S.numPick = null; say(''); drawBody(); }
+    else if (a == 'numrmcancel') { S.numAsk = 0; drawBody(); }
+    else if (a == 'numrmgo') { var nid = +b.getAttribute('data-id'), np = g.numIds.filter(function(p){ return p[0] == nid; })[0];
+      S.numAsk = 0; if (np) run([opNumRemove(g, np[0], np[1])]); }
+    else if (a == 'numfix' || a == 'numfixall') {
+      var fixGs = a == 'numfix' ? [g] : D.groups.filter(function(x){ return stale(x); }), nops = [], per = [];
+      fixGs.forEach(function(x){ var o2 = numPlan(x, stale(x)); per.push(o2.length); nops = nops.concat(o2); });
+      if (!nops.length) { fixGs.forEach(function(x){ delete S.chk.stale[x.id]; }); drawBody(); return say('The numbers already match PoweredByText.'); }
+      run(nops, function(items){ var i = 0;
+        fixGs.forEach(function(x, k){ if (items.slice(i, i + per[k]).every(function(y){ return y.ok; })) delete S.chk.stale[x.id]; i += per[k]; }); }); }
+    else if (a == 'bulkask') { S.bulkAsk = v; say(''); drawBody(); }
+    else if (a == 'bulkcancel') { S.bulkAsk = ''; drawBody(); }
+    else if (a == 'bulkgo') { var BL = offLists(true)[v] || [], bn = BL.length; S.bulkAsk = '';
+      if (bn) run(BL.map(opHide), function(items){ var okN = items.filter(function(x){ return x.ok; }).length;
+        if (okN == bn) S.msg = plural(bn, 'group') + ' deleted from SMS Management. Their texting history stays in TouchPoint.'; }); }
+    else if (a == 'delgo') delGroup(g);
+    else if (a == 'pbtsetup') goSetup(false);
+    else if (a == 'gopbt') goSetup(true);
+    else if (a == 'src') { var sh = S.sheet; sh.src = v; sh.rows = null; sh.mt = null; sh.auto = false; say(''); drawBody(); }
+    else if (a == 'sload') sheetLoad();
+    else if (a == 'savelist') { var sh2 = S.sheet, g2 = G(sh2.g);
+      post({action: 'gx_list', gid: g2.id, list: JSON.stringify(listFrom(sh2))}, function(r){ if (!r.success) return say(r.message, true);
+        load(function(){ S.sheet = null; S.step = g2.id; S.bad = false; S.msg = 'Saved. Here is who to add and take off.'; }); }); }
+    else if (a == 'addnow') addNow();
+    else if (a == 'pick1') { S.pp = personState(pid); S.q = ''; say(''); draw(); }
+    else if (a == 'pback') { S.pp = null; draw(); }
+    else if (a == 'copy') { var from = P(+val('gxcopy')); if (from) { S.pp.checks = groupsOf(from); S.pp.alerts = {}; S.pp.roleOff = false; drawBody(); } }
+    else if (a == 'pundo') { S.pp.checks = groupsOf(P(S.pp.pid)); S.pp.alerts = {}; S.pp.roleOff = false; drawBody(); }
+    else if (a == 'psave') { var pl3 = personPlan(), rl = !pl3.l.can && pl3.p.logins.length == 1 && S.opts.give && (pl3.adds.length || pl3.moves.length) ? [pl3.p.pid] : [];
+      var keepPid = S.pp.pid;
+      applyPlan(pl3.ops, rl, pl3.roleOff ? [pl3.p.pid] : []);
+      waiters.push(function(){ if (P(keepPid)) S.pp = personState(keepPid); }); }
+    else if (a == 'nsvc') { S.newg.svc = v; say(''); drawBody(); }
+    else if (a == 'twmake') twMake();
+    else if (a == 'pbtmake') pbtMake();
+  });
+  root.addEventListener('change', function(e){
+    var t = e.target, a = t.getAttribute('data-a'), sh = S.sheet;
+    if (t.id == 'gxsort') { S.sort = t.value; S.sortChosen = true; draw(); var so = document.getElementById('gxsort'); if (so) so.focus(); }
+    else if (a == 'alert') { if (running) { t.checked = !t.checked; return say('Still working on the last change. Wait a moment.', true); }
+      run([opAlerts(G(+t.getAttribute('data-g')), +t.getAttribute('data-pid'), t.checked)]); }
+    else if (t.id == 'gxprog') { sh.prog = +t.value; sh.div = 0; sh.orgs = []; sh.orgList = null; sh.rows = null; sh.mt = null; drawBody(); }
+    else if (t.id == 'gxdiv') { sh.div = +t.value; sh.orgs = []; sh.orgList = null; sh.rows = null; sh.mt = null; drawBody(); }
+    else if (a == 'org') { var id = +t.value, box = root.querySelector('.gx-orgs'), top = box ? box.scrollTop : 0;
+      sh.orgs = sh.orgs.filter(function(x){ return x != id; }); if (t.checked) sh.orgs.push(id); sh.rows = null; sh.mt = null; drawBody();
+      box = root.querySelector('.gx-orgs'); if (box) box.scrollTop = top; }
+    else if (t.id == 'gxtag') { sh.tag = +t.value; sh.rows = null; drawBody(); }
+    else if (a == 'mt') { var k = +t.value; sh.mt = sh.mt.filter(function(x){ return x != k; }); if (t.checked) sh.mt.push(k); drawBody(); }
+    else if (a == 'pick') { sh.pick[+t.value] = t.checked; drawBody(); }
+    else if (a == 'login') { sh.login[+t.getAttribute('data-pid')] = +t.value; drawBody(); }
+    else if (t.id == 'gxgive') { S.opts.give = t.checked; drawBody(); }
+    else if (t.id == 'gxroleoff') { if (S.view == 'person' && S.pp) { S.pp.roleOff = t.checked; drawBody(); } else S.rmRole = t.checked; }
+    else if (a == 'pa') { S.pp.alerts[+t.value] = t.checked; drawBody(); }
+    else if (t.id == 'gxalerts') S.opts.alerts = t.value == '1';
+    else if (t.id == 'gxfollow') { sh.follow = t.checked; drawBody(); }
+    else if (a == 'pg') { S.pp.checks[+t.value] = t.checked; drawBody(); }
+    else if (a == 'plogin') { S.pp.login = +t.value; S.pp.picked = S.pp.login != S.pp.usual; drawBody(); }
+    else if (a == 'nnum') S.newg.num = t.value;
+    else if (a == 'numsel' && S.numPick) S.numPick.sel = t.value;
+    else if (t.id == 'gxndiv') { S.newg.unit = t.value; drawBody(); }
+    else if (t.id == 'gxnkw') kwCheckNew();
+  });
+  root.addEventListener('input', function(e){
+    var t = e.target;
+    if (t.id == 'gxq') { S.q = t.value; drawBody(); }
+    else if (t.id == 'gxsq' && S.sheet) S.sheet.q = t.value;
+    else if (S.newg && t.getAttribute('data-k')) S.newg[t.getAttribute('data-k')] = t.value.trim();
+  });
+  root.addEventListener('keydown', function(e){
+    if (e.key == 'Enter' && e.target.id == 'gxsq') { e.preventDefault(); sheetLoad(); }
+  });
+})();
+</script>"""
 
 
 # Opened at /PyScript/<name>? Go to /PyScriptForm/<name>, keeping whatever
@@ -9533,7 +11899,7 @@ if (window.location.pathname.indexOf('/PyScript/') > -1)
 ADMIN_ACTIONS = set(['preview_group', 'apply', 'name_stop_clear', 'twilio_usage', 'tw_months', 'usage_history', 'usage_month', 'usage_refresh', 'usage_refresh_plan',
                      'save_cost', 'drill', 'pbt_check', 'pbt_check_links', 'pbt_setup', 'pbt_setup_group', 'apply_update',
                      'grp_me', 'grp_get', 'grp_save', 'grp_leaders', 'grp_delete', 'grp_unpin', 'grp_tag_add', 'grp_create', 'grp_kw_check', 'grp_kw_add',
-                     'trace', 'usage', 'log', 'save_settings'])
+                     'trace', 'usage', 'log', 'save_settings']) | GX_ACTIONS
 
 # Admin menu: (group, [(page key, label, what it shows)]). 'people' is the
 # home screen's subscriber compare; the rest are the admin section's tabs.
@@ -9542,7 +11908,7 @@ TW_PAGES = ('twusage', 'twmonths')
 # Grouped by service: the heading says which one a page is about. The 4th
 # item is the full name, shown where the heading is not (the folded menu).
 ADMIN_MENU = [
-    ('Texting', [('names', 'Names', 'sync'), ('delivery', 'Delivery', 'delivery'),
+    ('Texting', [('names', 'Names', 'sync'), ('groups', 'Groups', 'groups', 'Texting groups'), ('delivery', 'Delivery', 'delivery'),
                  ('check', 'Connection check', 'check'), ('settings', 'Settings', 'settings')]),
     ('PoweredByText', [('subs', 'Subscribers', 'people', 'PoweredByText subscribers'),
                        ('usage', 'Usage and cost', 'usage', 'PoweredByText usage and cost'),
