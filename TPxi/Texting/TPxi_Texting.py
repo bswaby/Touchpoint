@@ -53,6 +53,16 @@
 # OPEN IT AT /PyScriptForm/TPxi_Texting (not /PyScript/).
 #
 # VERSION HISTORY
+#   1.1.1  Fix: Give SendSMS (Groups) could fail with "Object reference not
+#          set to an instance of an object" and give nothing. It now gives
+#          the role the way TouchPoint's own user screen does (their record,
+#          Users, Edit, Save), as you: every role the login has now plus
+#          SendSMS, the same username, no new password, no welcome email,
+#          then TouchPoint is read back. Still only for people with one login.
+#          If reading the login on the server fails, its roles and Must
+#          change password are read from TouchPoint's own Edit screen for that
+#          login instead. An unexpected error in Groups now says which action
+#          and script line it came from.
 #   1.1.0  Admin tools > Groups: every texting group on SMS Management in one
 #          place, by the ministry it belongs to (TouchPoint has no place for
 #          it, so this keeps it), with how much it is used in the last 90 days
@@ -70,9 +80,8 @@
 #          Add people from a name search, involvements (picking which kinds
 #          of people, like leaders), or a tag, seeing first which login each
 #          person gets and anything that would stop them texting. SendSMS is
-#          given only to people with one login (TouchPoint's AddRole gives it
-#          to the first login, and makes a login for someone with none), and
-#          the line next to Add or Save says who gets it.
+#          given only to people with one login, and the line next to Add or
+#          Save says who gets it.
 #          Taking someone off their last texting group asks first, with an
 #          unticked box to take their SendSMS role away too (one login only,
 #          never the Admin login, the same RemoveRole call TPxi_AccessAudit
@@ -301,7 +310,7 @@ import json
 import re
 import datetime
 
-TEXTING_VERSION = '1.1.0'
+TEXTING_VERSION = '1.1.1'
 # Updates come from the same TPxi script service as the other TPxi tools:
 # the page asks DC_API_BASE which version is newest, and an admin's Update
 # pulls the new code from DC_API_WORKER and saves it over this script.
@@ -9763,8 +9772,11 @@ def admin_page():
 # ReceiveNotificationsChanged, DisableChanged, GroupCreate, NumberAdd) as the
 # signed-in admin, then reads the groups back with gx_data. Nothing here runs
 # on a schedule. One request when the page opens; the browser draws the rest.
-# TouchPoint's AddRole gives a role to a person's FIRST login, and makes a login
-# for someone who has none, so SendSMS is only given to people with exactly one.
+# SendSMS is given through TouchPoint's own user screen (/Person2/UserUpdate,
+# as the signed-in admin, every current role plus SendSMS), only for people
+# with exactly one login: the script call model.AddRole failed live ("Object
+# reference not set"), gives the role to a person's FIRST login, and makes a
+# login for someone who has none.
 GX_STORE = 'TPxi_TextingGroups'   # {group id: {'min': ministry, 'list': {...}}, '_units': {...}}
 GX_DAYS = 90
 GX_CAN = ("CASE WHEN EXISTS (SELECT 1 FROM UserRole ur JOIN Roles rl ON rl.RoleId = ur.RoleId "
@@ -9782,6 +9794,18 @@ def gx_store():
 
 def gx_put(d):
     model.WriteContentText(GX_STORE, safe_json(d), "")
+
+
+def gx_where():
+    """', line N' for the error being handled: the script line it came from."""
+    try:
+        import sys
+        tb = sys.exc_info()[2]
+        while tb is not None and tb.tb_next is not None:
+            tb = tb.tb_next
+        return (', line %d' % tb.tb_lineno) if tb is not None else ''
+    except Exception:
+        return ''
 
 
 def gx_ids(s, cap=5000):
@@ -10072,26 +10096,47 @@ def gx_role_off():
 
 
 def gx_role():
-    """Give SendSMS to people with exactly one TouchPoint login (or, with
-    off=1, take it away: gx_role_off)."""
+    """SendSMS for people with exactly one TouchPoint login. Read only: the
+    browser gives it the way TouchPoint's own user screen does (a person's
+    Users, Edit, Save: /Person2/UserUpdate, as the signed-in admin), because
+    the script call model.AddRole failed live with "Object reference not set
+    to an instance of an object" (1.1.0). That screen saves the login's whole
+    role list, so this hands back the roles it has now; the browser sends
+    them all plus SendSMS, then check=1 reads TouchPoint back. off=1 takes
+    SendSMS away instead (gx_role_off)."""
     if _param('off') == '1':
         return gx_role_off()
-    out, given = [], []
+    if _param('check') == '1':
+        return gx_role_check()
+    out = []
     for pid in gx_ids(_param('pids'), 200):
-        logins = q.QuerySql("SELECT u.UserId, u.Username, %s CanText FROM Users u WHERE u.PeopleId = %d" % (GX_CAN, pid))
+        logins = q.QuerySql("SELECT u.UserId, u.Username, CAST(ISNULL(u.MustChangePassword, 0) AS int) Must, %s CanText "
+                            "FROM Users u WHERE u.PeopleId = %d" % (GX_CAN, pid))
         if len(logins) != 1:
             out.append({'pid': pid, 'ok': False, 'msg': 'has no TouchPoint login' if not logins else
                         'has %d logins, so give SendSMS to the right one in TouchPoint' % len(logins)})
             continue
-        if logins[0].CanText:
+        lg = logins[0]
+        if lg.CanText:
             out.append({'pid': pid, 'ok': True, 'msg': 'already had SendSMS'})
             continue
-        model.AddRole(str(pid), 'SendSMS')
-        chk = gx_top1("SELECT %s CanText FROM Users u WHERE u.UserId = %d" % (GX_CAN, logins[0].UserId))
-        ok = bool(chk and chk.CanText)
-        out.append({'pid': pid, 'ok': ok, 'msg': 'given SendSMS' if ok else 'TouchPoint did not save SendSMS'})
+        roles = [unicode(r.RoleName) for r in q.QuerySql("SELECT rl.RoleName FROM UserRole ur JOIN Roles rl ON rl.RoleId = ur.RoleId "
+                                                          "WHERE ur.UserId = %d" % lg.UserId) if r.RoleName]
+        out.append({'pid': pid, 'u': lg.UserId, 'un': lg.Username or '', 'must': bool(lg.Must), 'roles': roles})
+    return {'success': True, 'results': out}
+
+
+def gx_role_check():
+    """After the browser saved the login on TouchPoint's user screen: did
+    SendSMS stick? Logged to Changes."""
+    out, given = [], []
+    for pid in gx_ids(_param('pids'), 200):
+        lg = gx_top1("SELECT TOP 1 u.UserId, u.Username, %s CanText FROM Users u WHERE u.PeopleId = %d ORDER BY u.UserId" % (GX_CAN, pid))
+        ok = bool(lg and lg.CanText)
+        out.append({'pid': pid, 'ok': ok, 'msg': 'given SendSMS' if ok else
+                    'TouchPoint did not save it; give it on their record, Users, Edit'})
         if ok:
-            given.append(logins[0].Username or str(pid))
+            given.append(lg.Username or str(pid))
     if given:
         gx_write_log([{'group': 'SendSMS role', 'changes': ['SendSMS role:  -> ' + u for u in given], 'ok': True}])
     return {'success': True, 'results': out}
@@ -10321,7 +10366,14 @@ def gx_post(action):
           'gx_meta': gx_meta, 'gx_list': gx_list, 'gx_log': gx_log, 'gx_twnums': gx_twnums, 'gx_pref': gx_pref,
           'gx_pbtunits': gx_pbtunits, 'gx_check': gx_check}[action]
     t0 = datetime.datetime.now()
-    r = fn()
+    try:
+        r = fn()
+    except Exception as e:
+        # The page's own messages pass through as they are; anything TouchPoint
+        # throws (like "Object reference not set") says where, so it can be found.
+        if type(e) is Exception:
+            raise
+        raise Exception('%s (%s%s)' % (unicode(e), action, gx_where()))
     if isinstance(r, dict):   # the server's own time, logged by the browser
         d = datetime.datetime.now() - t0
         r['ms'] = int(d.seconds * 1000 + d.microseconds / 1000)
@@ -10795,10 +10847,70 @@ GX_JS = r"""
       tp(o.path, o.body).then(next, next);
     })();
   }
+  // SendSMS is given the way TouchPoint's own user screen gives it (their
+  // record, Users, Edit, Save), as the signed-in admin: that screen saves the
+  // login's whole role list, so it gets every role it has now plus SendSMS,
+  // the same username, no new password and no welcome email. Then TouchPoint
+  // is read back.
+  // If reading the login on the server fails (it threw "Object reference not
+  // set" on a live site), the same facts come from TouchPoint's own Edit
+  // screen for that login: its username, its roles and Must change password.
+  // Only ever opened with a login's id: without one, that screen makes a new
+  // login.
+  function tpText(path){
+    try {
+      var ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(function(){ if (ctl) ctl.abort(); }, 30000);
+      var p = fetch(path, {method: 'POST', credentials: 'same-origin', redirect: 'manual', signal: ctl ? ctl.signal : undefined,
+        headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'}, body: ''})
+        .then(function(r){ clearTimeout(timer); return r.ok ? r.text() : ''; }, function(){ clearTimeout(timer); return ''; });
+      return Promise.race([p, new Promise(function(res){ setTimeout(function(){ res(''); }, 31000); })]);
+    } catch(e) { return Promise.resolve(''); }
+  }
+  function loginFromScreen(pid, u, done){
+    if (!(+u > 0)) return done(null);
+    tpText('/Person2/UserEdit/' + (+u)).then(function(html){
+      try {
+        var d = new DOMParser().parseFromString(html || '', 'text/html'), ed = d.querySelector('roles-editor');
+        var mc = d.querySelector('input[type="checkbox"][name="MustChangePassword"]'), un = d.querySelector('input[name="u"]');
+        var roles = ed ? JSON.parse(ed.getAttribute('userroles') || 'null') : null;
+        if (!Array.isArray(roles) || !mc || !un) return done(null);
+        done({pid: pid, u: +u, un: un.value, must: !!mc.checked, roles: roles.map(String)});
+      } catch(e) { done(null); }
+    });
+  }
   function giveRole(pids, cb){
     if (!pids.length) return cb([]);
+    var one = function(pid){ var p = P(pid) || (S.sheet && S.sheet.info && S.sheet.info[String(pid)]); return p && p.logins.length == 1 ? p.logins[0] : null; };
     post({action: 'gx_role', pids: pids.join(',')}, function(r){
-      cb(r.success ? r.results : pids.map(function(p){ return {pid: p, ok: false, msg: r.message}; })); });
+      if (r.success) return save(r.results);
+      try { console.debug('[TPxi Groups] reading logins on TouchPoint failed, using its user screen: ' + r.message); } catch(e) {}
+      var out = [], i = 0;
+      (function next(){
+        if (i >= pids.length) return save(out);
+        var pid = pids[i++], l = one(pid);
+        if (!l) { out.push({pid: pid, ok: false, msg: 'needs exactly one TouchPoint login to be given it here'}); return next(); }
+        if (l.can) { out.push({pid: pid, ok: true, msg: 'already had SendSMS'}); return next(); }
+        loginFromScreen(pid, l.u, function(x){
+          out.push(x || {pid: pid, ok: false, msg: "couldn't read their login on TouchPoint's user screen; give it on their record, Users, Edit"}); next(); });
+      })();
+    });
+    // Saved on TouchPoint's user screen: every role the login has now plus
+    // SendSMS. Then the groups are read again and the login checked there.
+    function save(results){
+      var todo = results.filter(function(x){ return x.u; }), done = results.filter(function(x){ return !x.u; }), i = 0;
+      if (!todo.length) return cb(done);
+      (function next(){
+        if (i >= todo.length) return load(function(){
+          var res = todo.map(function(x){ var p = P(x.pid), l = p ? p.logins.filter(function(y){ return y.u == x.u; })[0] : null, ok = !!(l && l.can);
+            return {pid: x.pid, ok: ok, msg: ok ? 'given SendSMS' : 'TouchPoint did not save it; give it on their record, Users, Edit'}; });
+          post({action: 'gx_log', items: JSON.stringify(todo.map(function(x, k){ return {group: 'SendSMS role', change: 'SendSMS role:  -> ' + x.un, ok: res[k].ok}; }))}, function(){});
+          cb(done.concat(res)); });
+        var x = todo[i++], body = new URLSearchParams();
+        body.append('u', x.un); body.append('p', ''); body.append('sendwelcome', 'false'); body.append('mustchangepassword', x.must ? 'true' : 'false');
+        x.roles.concat(x.roles.indexOf('SendSMS') < 0 ? ['SendSMS'] : []).forEach(function(rn){ body.append('role', rn); });
+        tp('/Person2/UserUpdate/' + x.u, body.toString()).then(next, next);
+      })();
+    }
   }
   // SendSMS can come off someone taken off their last texting group, only
   // when the admin ticks the box (it also covers app notifications and
