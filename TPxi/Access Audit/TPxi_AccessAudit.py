@@ -41,6 +41,19 @@ WHAT IT CHANGES
   a role, but only from somebody with a single login, and revoke access
   tokens. Every action is scoped to what you selected.
 
+  Sign-in reset (1.1.0), for a breach: make the selected logins choose a new
+  password at their next sign-in, optionally stop the current password at
+  once with TouchPoint's own reset email, and reset two-factor sign-in. It
+  runs TouchPoint's own System tab actions from the admin's browser, sends
+  each login's exact roles back (that Save replaces them), checks every login
+  in the database afterwards, and keeps what was done in Special Content
+  TPxi_AccessAudit_Resets so the completion view survives the page.
+  It also monitors resets however they happen, against a "count from" date
+  saved for every admin (TPxi_AccessAudit_ResetSince), and watches for
+  TouchPoint's own push: counts saved at each check (TPxi_AccessAudit_ResetWatch)
+  date a jump in "must change", and same-minute bursts of new passwords or reset
+  links show a bulk change.
+
 TWO THINGS DELIBERATELY NOT USED
   model.TaskNoteMassComplete sets taskNote.Notes = note on every row, which
   overwrites the existing note. 138,499 open task notes here have real content
@@ -64,7 +77,7 @@ import datetime
 import re
 import traceback
 
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.1.0"
 ROLE_MAP_CONTENT = "TPxi_AccessAudit_RoleMap"
 
 # --- Auto update, see TPxi/AutoUpdate/README.md ----------------------------
@@ -1600,6 +1613,379 @@ def do_remove_role(pid, rolenames):
 
 
 # ===========================================================================
+# Sign-in reset. For when sign-ins may be exposed, like a breach at
+# TouchPoint: make people choose a new password, reset two-factor sign-in.
+#
+# No model method touches a password or two-factor, so the browser does it
+# with TouchPoint's own admin actions, the ones behind each person's System
+# tab, as the admin who is signed in to this page:
+#
+#   POST /Person2/UserUpdate/{UserId}  u, p, sendwelcome, mustchangepassword,
+#        role[]. Sets "must change password". It REPLACES the login's roles
+#        with whatever role[] holds (SetRoles(null) deletes them all), so the
+#        exact current roles are read here first, sent back, and checked after.
+#   GET  /Person2/Disable2FA/{UserId}  MFAEnabled off, Secret cleared (so the
+#        next setup gets a new key), remembered devices deleted.
+#   POST /Account/ForgotPassword  UsernameOrEmail: TouchPoint's own reset
+#        email, only for "stop the old password now".
+#
+# Everything is checked against the database afterwards, never trusted from
+# the HTTP reply. What was done is kept as lines in Special Content so the
+# completion view works across visits and across admins.
+#
+# Not reachable from here, and said on the page: someone already signed in
+# stays signed in (TouchPoint has no sign out everywhere, and its
+# /Account/SetPassword takes a new password from any signed in session with no
+# current one), mobile app sign-ins (MobileAppDevices) and access tokens
+# survive a password change (tokens are on the Tokens tab).
+# ===========================================================================
+
+RESET_CONTENT = "TPxi_AccessAudit_Resets"
+RESET_KEEP = 60000      # lines kept; one per login per thing done
+RESET_MAX = 6000        # logins listed at once
+RESET_SINCE = "TPxi_AccessAudit_ResetSince"   # the date resets are counted from, shared by every admin
+RESET_WATCH = "TPxi_AccessAudit_ResetWatch"   # counts taken at each check, newest first, to see when TouchPoint's reset lands
+RESET_WATCH_KEEP = 2000
+
+
+def _set(name, default=""):
+    try:
+        v = model.Setting(name, default)
+    except Exception:
+        v = default
+    return default if v is None else v
+
+
+def reset_settings():
+    def names(v):
+        return [x.strip() for x in str(v or "").split(",") if x.strip()]
+    sso_on = str(_set("EnableSSOIntegration", "")).strip().lower() == "true"
+    try:
+        hours = int(str(_set("ResetPasswordExpiresHours", "24")).strip() or "24")
+    except Exception:
+        hours = 24
+    return {"mfaon": str(_set("TwoFactorAuthEnabled", "")).strip().lower() == "true",
+            "mfareq": names(_set("TwoFactorAuthRequiredRoles", "")),
+            "sso": names(_set("RolesRequiringSSO", "")) if sso_on else [],
+            "hours": hours}
+
+
+def reset_marks():
+    """{kind: {UserId: 'YYYY-MM-DD HH:MM:SS'}} on TouchPoint's clock, newest first wins. kind is pw
+    (made to change at next sign-in), lock (old password stopped, link sent) or
+    mfa (two-factor reset)."""
+    out = {"pw": {}, "lock": {}, "mfa": {}}
+    try:
+        raw = model.TextContent(RESET_CONTENT) or ""
+    except Exception:
+        raw = ""
+    for ln in raw.split("\n"):
+        p = ln.strip().split("|")
+        if len(p) != 3 or p[0] not in out or not p[1].isdigit():
+            continue
+        u = int(p[1])
+        if u not in out[p[0]]:
+            out[p[0]][u] = p[2]
+    return out
+
+
+def reset_mark(done, when):
+    """done = [(kind, [UserId, ...]), ...]. Never raises: losing the record must
+    not lose the result of what was actually done."""
+    new = ["%s|%d|%s" % (k, u, when) for k, uids in done for u in uids]
+    if not new:
+        return
+    try:
+        old = model.TextContent(RESET_CONTENT) or ""
+    except Exception:
+        old = ""
+    lines = [x for x in old.split("\n") if x.strip()][:max(0, RESET_KEEP - len(new))]
+    try:
+        model.WriteContentText(RESET_CONTENT, "\n".join(new + lines), "")
+    except Exception:
+        pass
+
+
+ROLES_OF = """(SELECT STRING_AGG(CAST(r.RoleName AS nvarchar(max)), ',') FROM dbo.UserRole ur WITH (NOLOCK)
+               JOIN dbo.Roles r WITH (NOLOCK) ON r.RoleId = ur.RoleId WHERE ur.UserId = u.UserId)"""
+
+
+def _role_list(v):
+    return sorted(set(x for x in unicode(v or "").split(",") if x))
+
+
+def _in_sql(names):
+    return ",".join("N'%s'" % unicode(n).replace("'", "''") for n in names)
+
+
+def _since_ok(v):
+    v = str(v or "").strip().replace("T", " ")[:16]
+    return v if re.match(r"^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$", v) else ""
+
+
+def reset_since(marks=None):
+    """(when, saved): the saved date, else the first reset made here, else a week ago."""
+    try:
+        v = _since_ok(model.TextContent(RESET_SINCE) or "")
+    except Exception:
+        v = ""
+    if v:
+        return v, True
+    first = sorted([x for d in (marks or reset_marks()).values() for x in d.values()])
+    if first:
+        return first[0][:16], False
+    return (datetime.datetime.now() - datetime.timedelta(days=7)).strftime("%Y-%m-%d"), False
+
+
+def reset_rows(scope, since=""):
+    """The logins in scope with what the table, the monitor and the completion view need."""
+    st = reset_settings()
+    where = ["u.PeopleId IS NOT NULL"]
+    if scope == "mfareq":
+        where.append("EXISTS (SELECT 1 FROM dbo.UserRole ur WITH (NOLOCK) JOIN dbo.Roles r WITH (NOLOCK) "
+                     "ON r.RoleId = ur.RoleId WHERE ur.UserId = u.UserId AND r.RoleName IN (%s))"
+                     % _in_sql(st["mfareq"] or ["Admin"]))
+    elif scope == "active":
+        where.append(SEEN + " >= DATEADD(day, -365, GETDATE())")
+    elif scope != "all":
+        where.append("EXISTS (SELECT 1 FROM dbo.UserRole ur WITH (NOLOCK) WHERE ur.UserId = u.UserId)")
+    me = current_user_id() or 0
+    marks = reset_marks()
+    saved_since, saved = reset_since(marks)
+    since = _since_ok(since) or saved_since
+    req, sso = set(st["mfareq"]), set(st["sso"])
+    # the whole group counted in SQL, so the monitor is right past the list's limit
+    tot = {}
+    for r in q.QuerySql("""
+            SELECT COUNT(*) AS N,
+                   SUM(CASE WHEN u.LastPasswordChangedDate >= '%(s)s' THEN 1 ELSE 0 END) AS Changed,
+                   SUM(CASE WHEN ISNULL(u.LastPasswordChangedDate, '19000101') < '%(s)s'
+                             AND ISNULL(u.MustChangePassword, 0) = 1 THEN 1 ELSE 0 END) AS Waiting,
+                   SUM(CASE WHEN ISNULL(u.LastPasswordChangedDate, '19000101') < '%(s)s'
+                             AND ISNULL(u.MustChangePassword, 0) = 0 AND %(seen)s >= '%(s)s' THEN 1 ELSE 0 END) AS Gap,
+                   SUM(CASE WHEN ISNULL(u.MFAEnabled, 0) = 1 THEN 1 ELSE 0 END) AS MfaOn
+            FROM dbo.Users u WITH (NOLOCK)
+            LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId
+            WHERE %(where)s""" % {"s": since, "seen": SEEN, "where": " AND ".join(where)}):
+        tot = {"n": sval(r, "N", 0), "changed": sval(r, "Changed", 0) or 0, "waiting": sval(r, "Waiting", 0) or 0,
+               "gap": sval(r, "Gap", 0) or 0, "mfaon": sval(r, "MfaOn", 0) or 0}
+    rows = []
+    for r in q.QuerySql("""
+            SELECT TOP %d u.UserId, u.PeopleId, u.Username, ISNULL(p.Name2, u.Username) AS Nm,
+                   ISNULL(p.EmailAddress, '') AS Em,
+                   CAST(ISNULL(u.MFAEnabled, 0) AS int) AS MFAEnabled,
+                   CAST(ISNULL(u.MustChangePassword, 0) AS int) AS MustChangePassword,
+                   CAST(ISNULL(u.IsLockedOut, 0) AS int) AS IsLockedOut,
+                   CAST(ISNULL(p.IsDeceased, 0) AS int) AS Dec, CAST(ISNULL(p.ArchivedFlag, 0) AS int) AS Arch,
+                   CONVERT(varchar(16), %s, 120) AS Seen,
+                   CONVERT(varchar(19), u.LastPasswordChangedDate, 120) AS LastPasswordChangedDate,
+                   %s AS Roles
+            FROM dbo.Users u WITH (NOLOCK)
+            LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId
+            WHERE %s
+            ORDER BY ISNULL(p.Name2, u.Username), u.Username""" % (RESET_MAX + 1, SEEN, ROLES_OF, " AND ".join(where))):
+        uid = sval(r, "UserId", 0)
+        roles = _role_list(sval(r, "Roles", ""))
+        rows.append({"u": uid, "p": sval(r, "PeopleId", 0), "n": sval(r, "Nm", ""), "l": sval(r, "Username", ""),
+                     "e": bool(sval(r, "Em", "")), "em": sval(r, "Em", "") or "", "m": sval(r, "MFAEnabled", 0) == 1,
+                     "c": sval(r, "MustChangePassword", 0) == 1, "k": sval(r, "IsLockedOut", 0) == 1,
+                     "d": sval(r, "Dec", 0) == 1 or sval(r, "Arch", 0) == 1,
+                     "s": sval(r, "Seen", "") or "", "w": sval(r, "LastPasswordChangedDate", "") or "",
+                     "r": roles, "mine": bool(me) and sval(r, "PeopleId", 0) == me,
+                     "req": bool(req & set(roles)), "sso": bool(sso & set(roles)),
+                     "pw": marks["pw"].get(uid, ""), "lk": marks["lock"].get(uid, ""), "mf": marks["mfa"].get(uid, "")})
+    more = len(rows) > RESET_MAX
+    return {"rows": rows[:RESET_MAX], "more": more, "st": st, "sum": reset_summary(marks, st), "me": me,
+            "since": since, "sinceSaved": saved, "savedSince": saved_since, "tot": tot}
+
+
+def reset_summary(marks, st):
+    """Completion across everything ever reset from here, whatever the filters."""
+    uids = sorted(set(marks["pw"]) | set(marks["mfa"]) | set(marks["lock"]))
+    out = {"pw": 0, "pwdone": 0, "mfa": 0, "mfadone": 0, "mfawait": 0, "mfaoff": 0, "since": ""}
+    if not uids:
+        return out
+    req = set(st["mfareq"])
+    first = sorted([v for d in marks.values() for v in d.values()])
+    out["since"] = first[0] if first else ""
+    for ch in _chunks(uids):
+        for r in q.QuerySql("""
+                SELECT u.UserId, CAST(ISNULL(u.MFAEnabled, 0) AS int) AS MFAEnabled,
+                       CAST(ISNULL(u.MustChangePassword, 0) AS int) AS MustChangePassword,
+                       CONVERT(varchar(19), u.LastPasswordChangedDate, 120) AS LastPasswordChangedDate, %s AS Roles
+                FROM dbo.Users u WITH (NOLOCK) WHERE u.UserId IN (%s)""" % (ROLES_OF, ",".join(str(x) for x in ch))):
+            uid = sval(r, "UserId", 0)
+            changed = sval(r, "LastPasswordChangedDate", "") or ""
+            lk, pw = marks["lock"].get(uid), marks["pw"].get(uid)
+            if lk or pw:
+                out["pw"] += 1
+                # stopped: done once a password was set after the random one; made to change: done once the flag
+                # is off (TouchPoint clears it when they change it) and the change is not older than the reset
+                if (changed > lk) if lk else (sval(r, "MustChangePassword", 0) != 1 and changed >= pw):
+                    out["pwdone"] += 1
+            if marks["mfa"].get(uid):
+                out["mfa"] += 1
+                if sval(r, "MFAEnabled", 0) == 1:
+                    out["mfadone"] += 1
+                elif st["mfaon"] and req & set(_role_list(sval(r, "Roles", ""))):
+                    out["mfawait"] += 1
+                else:
+                    out["mfaoff"] += 1
+    return out
+
+
+def reset_watch():
+    """Has TouchPoint pushed its reset yet, and when.
+
+    A reset done to everyone shows in the Users table, and each check here
+    saves a few counts so a change between two checks can be dated:
+      a minute in which a large share of passwords were set (they reset them)
+      a minute in which a large share of reset links were made (they emailed links)
+      a jump in logins flagged "must change password" between two checks
+      a drop in two-factor between two checks
+      nearly every login flagged "must change" (seen even on a first visit)
+    A share means 5% of logins, at least 25, so one office's changes do not
+    look like TouchPoint's."""
+    st = reset_settings()
+    cur = {}
+    for r in q.QuerySql("""
+            SELECT CONVERT(varchar(19), GETDATE(), 120) AS T, COUNT(*) AS N,
+                   SUM(CASE WHEN ISNULL(u.MustChangePassword, 0) = 1 THEN 1 ELSE 0 END) AS Mc,
+                   SUM(CASE WHEN ISNULL(u.MFAEnabled, 0) = 1 THEN 1 ELSE 0 END) AS Mfa,
+                   SUM(CASE WHEN u.ResetPasswordExpires > GETDATE() THEN 1 ELSE 0 END) AS Codes
+            FROM dbo.Users u WITH (NOLOCK) WHERE u.PeopleId IS NOT NULL"""):
+        cur = {"t": sval(r, "T", ""), "n": sval(r, "N", 0) or 0, "mc": sval(r, "Mc", 0) or 0,
+               "mfa": sval(r, "Mfa", 0) or 0, "codes": sval(r, "Codes", 0) or 0}
+    if not cur:
+        return {"ok": False, "message": "could not count logins"}
+    thr = max(25, int(cur["n"] * 0.05))
+    events = []
+
+    def cluster(expr, kind):
+        for r in q.QuerySql("""
+                SELECT TOP 1 CONVERT(varchar(16), %s, 120) AS M, COUNT(*) AS N FROM dbo.Users u WITH (NOLOCK)
+                WHERE u.PeopleId IS NOT NULL AND %s >= DATEADD(day, -14, GETDATE()) AND %s <= GETDATE()
+                GROUP BY CONVERT(varchar(16), %s, 120) ORDER BY COUNT(*) DESC""" % (expr, expr, expr, expr)):
+            if (sval(r, "N", 0) or 0) >= thr:
+                events.append({"k": kind, "t": sval(r, "M", ""), "n": sval(r, "N", 0)})
+
+    cluster("u.LastPasswordChangedDate", "pw")
+    cluster("DATEADD(hour, -%d, u.ResetPasswordExpires)" % int(st["hours"] or 24), "links")
+    # the saved counts, newest first: "time|logins|mustchange|twofactor|links"
+    try:
+        raw = model.TextContent(RESET_WATCH) or ""
+    except Exception:
+        raw = ""
+    snaps = []
+    for ln in raw.split("\n"):
+        p = ln.strip().split("|")
+        if len(p) == 5 and all(x.isdigit() for x in p[1:]):
+            snaps.append({"t": p[0], "n": int(p[1]), "mc": int(p[2]), "mfa": int(p[3]), "codes": int(p[4])})
+    last = snaps[0] if snaps else None
+    changed = not last or any(last[k] != cur[k] for k in ("n", "mc", "mfa", "codes"))
+    stale = not last or last["t"][:13] != cur["t"][:13]          # at least one a clock hour
+    if changed or stale:
+        snaps.insert(0, dict(cur))
+        try:
+            model.WriteContentText(RESET_WATCH, "\n".join("%s|%d|%d|%d|%d" % (x["t"], x["n"], x["mc"], x["mfa"], x["codes"])
+                                                         for x in snaps[:RESET_WATCH_KEEP]), "")
+        except Exception:
+            pass
+    # jumps between two checks, oldest first
+    for i in range(len(snaps) - 1, 0, -1):
+        a, b = snaps[i], snaps[i - 1]
+        if b["mc"] - a["mc"] >= thr:
+            events.append({"k": "mc", "t": a["t"][:16], "to": b["t"][:16], "n": b["mc"] - a["mc"]})
+        if a["mfa"] - b["mfa"] >= max(5, int(a["mfa"] * 0.3)):
+            events.append({"k": "mfa", "t": a["t"][:16], "to": b["t"][:16], "n": a["mfa"] - b["mfa"]})
+    if cur["n"] and cur["mc"] >= cur["n"] * 0.9:
+        events.append({"k": "all", "n": cur["mc"]})
+    out = dict(cur)
+    out.update({"ok": True, "events": events, "first": snaps[-1]["t"] if snaps else cur["t"], "thr": thr})
+    return out
+
+
+def reset_prep(raw_ids):
+    """Right before the browser acts: each login's exact username and roles from
+    the database now, not from when the page loaded, and the server's clock for
+    the check afterwards. Your own logins and SSO-only logins are marked so the
+    browser leaves their password alone."""
+    ids = [int(x) for x in str(raw_ids or "").replace(" ", "").split(",") if x.isdigit()][:50]
+    if not ids:
+        return {"ok": False, "message": "nothing selected"}
+    st = reset_settings()
+    me = current_user_id() or 0
+    out = []
+    for r in q.QuerySql("""
+            SELECT u.UserId, u.PeopleId, u.Username, CAST(ISNULL(u.MFAEnabled, 0) AS int) AS MFAEnabled,
+                   CASE WHEN ISNULL(p.EmailAddress, '') <> '' THEN 1 ELSE 0 END AS HasEmail, %s AS Roles
+            FROM dbo.Users u WITH (NOLOCK) LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId
+            WHERE u.UserId IN (%s)""" % (ROLES_OF, ",".join(str(i) for i in ids))):
+        roles = _role_list(sval(r, "Roles", ""))
+        out.append({"uid": sval(r, "UserId", 0), "pid": sval(r, "PeopleId", 0), "login": sval(r, "Username", ""),
+                    "roles": roles, "mfa": sval(r, "MFAEnabled", 0) == 1, "email": sval(r, "HasEmail", 0) == 1,
+                    "mine": bool(me) and sval(r, "PeopleId", 0) == me, "sso": bool(set(st["sso"]) & set(roles))})
+    now = ""
+    for r in q.QuerySql("SELECT CONVERT(varchar(19), GETDATE(), 120) AS N"):
+        now = sval(r, "N", "")
+    return {"ok": True, "logins": out, "now": now}
+
+
+def reset_verify(now, raw_pw, raw_lock, raw_mfa):
+    """Read back what the browser did and keep a record of what really happened.
+
+    raw_pw is "UserId:Role,Role;UserId:...", the roles that were sent, so a
+    login whose roles came out different is caught at once. That is the one way
+    this can do harm, and it is reported louder than anything else."""
+    want = {}
+    for part in str(raw_pw or "").split(";"):
+        if ":" in part:
+            a, b = part.split(":", 1)
+            if a.strip().isdigit():
+                want[int(a)] = sorted(set(x for x in b.split(",") if x))
+    lock = [int(x) for x in str(raw_lock or "").split(",") if x.strip().isdigit()]
+    mfa = [int(x) for x in str(raw_mfa or "").split(",") if x.strip().isdigit()]
+    uids = sorted(set(want) | set(lock) | set(mfa))
+    if not uids:
+        return {"ok": False, "message": "nothing to check"}
+    now = str(now or "")[:19]
+    res, pw_ok, lock_ok, mfa_ok, roles_bad = {}, [], [], [], []
+    for r in q.QuerySql("""
+            SELECT u.UserId, u.Username, CAST(ISNULL(u.MFAEnabled, 0) AS int) AS MFAEnabled,
+                   CASE WHEN u.Secret IS NULL THEN 1 ELSE 0 END AS NoSecret,
+                   CAST(ISNULL(u.MustChangePassword, 0) AS int) AS MustChangePassword,
+                   CONVERT(varchar(19), u.LastPasswordChangedDate, 120) AS LastPasswordChangedDate, %s AS Roles
+            FROM dbo.Users u WITH (NOLOCK) WHERE u.UserId IN (%s)""" % (ROLES_OF, ",".join(str(i) for i in uids))):
+        uid = sval(r, "UserId", 0)
+        x = {}
+        if uid in lock:
+            x["lock"] = bool(now) and (sval(r, "LastPasswordChangedDate", "") or "") >= now
+            if x["lock"]:
+                lock_ok.append(uid)
+        if uid in want:
+            roles = _role_list(sval(r, "Roles", ""))
+            if [unicode(v) for v in roles] != [unicode(v) for v in want[uid]]:
+                roles_bad.append({"uid": uid, "login": sval(r, "Username", ""), "was": want[uid], "now": roles})
+                x["roles"] = False
+            # a stopped password counts: TouchPoint's Save can leave "must change" off when it was already on
+            # before a new password is set, and the old password is dead either way
+            x["pw"] = sval(r, "MustChangePassword", 0) == 1 or bool(x.get("lock"))
+            if x["pw"]:
+                pw_ok.append(uid)
+        if uid in mfa:
+            x["mfa"] = sval(r, "MFAEnabled", 0) == 0 and sval(r, "NoSecret", 0) == 1
+            if x["mfa"]:
+                mfa_ok.append(uid)
+        res[uid] = x
+    when = ""
+    for r in q.QuerySql("SELECT CONVERT(varchar(19), GETDATE(), 120) AS N"):
+        when = sval(r, "N", "")
+    reset_mark([("pw", pw_ok), ("lock", lock_ok), ("mfa", mfa_ok)], when or now)
+    return {"ok": not roles_bad, "res": res, "rolesBad": roles_bad,
+            "n": {"pw": len(pw_ok), "lock": len(lock_ok), "mfa": len(mfa_ok)}}
+
+
+# ===========================================================================
 # Involvements. What is still active, and what looks finished.
 #
 # The tool can empty an involvement but it cannot close one. There is no model
@@ -1992,6 +2378,40 @@ def handle_ajax():
                 log_action("remove role", "%s from person %d" % (rn, pid),
                            res.get("message", ""))
             emit(safe_json(res))
+
+        elif a == "resetlist":
+            sc = str(getattr(model.Data, "aa_scope", "") or "roles")
+            out = reset_rows(sc if sc in ("roles", "mfareq", "active", "all") else "roles",
+                             str(getattr(model.Data, "aa_since", "") or ""))
+            out["ok"] = True
+            emit(safe_json(out))
+
+        elif a == "resetwatch":
+            emit(safe_json(reset_watch()))
+
+        elif a == "resetsince":
+            v = _since_ok(getattr(model.Data, "aa_since", ""))
+            if not v:
+                emit(safe_json({"ok": False, "message": "pick a date"}))
+            else:
+                model.WriteContentText(RESET_SINCE, v, "")
+                log_action("sign-in reset", "count from", v)
+                emit(safe_json({"ok": True, "since": v}))
+
+        elif a == "resetprep":
+            emit(safe_json(reset_prep(getattr(model.Data, "aa_ids", ""))))
+
+        elif a == "resetverify":
+            res = reset_verify(getattr(model.Data, "aa_now", ""), getattr(model.Data, "aa_pw", ""),
+                               getattr(model.Data, "aa_lock", ""), getattr(model.Data, "aa_mfa", ""))
+            if res.get("n") is not None or res.get("rolesBad"):
+                n = res.get("n") or {}
+                msg = "%d must choose a new password, %d old passwords stopped, %d two-factor reset" % (
+                    n.get("pw", 0), n.get("lock", 0), n.get("mfa", 0))
+                if res.get("rolesBad"):
+                    msg += ". ROLES CHANGED on " + ", ".join(b["login"] for b in res["rolesBad"])
+                log_action("sign-in reset", "%d logins" % len(res.get("res") or {}), msg)
+            emit(safe_json(res))
         else:
             emit(safe_json({"ok": False, "message": "unknown action " + a}))
     except Exception:
@@ -2207,6 +2627,24 @@ CSS = """
 #aa .tag.g{background:#e3f0ef;border-color:#9fc9c6;color:#0f6d72}
 #aa .irow{cursor:pointer}
 #aa .irow:hover{background:#f6f6f5}
+#aa .rsbar{position:sticky;bottom:0;background:#fff;border:1px solid #ddd;border-radius:6px;padding:10px 12px;
+  margin-top:10px;display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;box-shadow:0 -2px 8px rgba(0,0,0,.05)}
+#aa .rsopts{flex:1;min-width:280px;display:flex;flex-direction:column;gap:6px}
+#aa .rsopts label{display:block;font-weight:600}
+#aa .rsopts .muted{display:block;font-weight:400;font-size:12px;margin-left:22px;color:#777}
+#aa .rst{display:inline-block;font-size:11px;border-radius:3px;padding:1px 6px;background:#eee;color:#666;white-space:nowrap}
+#aa .rst.done{background:#e3f0ef;color:#0f6d72}
+#aa .rst.wait{background:#fbeedb;color:#a8680f}
+#aa .rst.bad{background:#f8e7e8;color:#9d2f38}
+#aa .rsum{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+#aa .rsum>div{border:1px solid #e2e2e2;border-radius:6px;padding:8px 12px;background:#fff;min-width:210px}
+#aa .rsum b{font-size:18px}
+#aa .rsprog{height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:8px 0}
+#aa .rsprog i{display:block;height:8px;background:#0f6d72;width:0}
+#aa tr.rsoff td{color:#999}
+#aa .rswatch{border:1px solid #d9e3e3;border-left:5px solid #9fb3b3;border-radius:6px;padding:9px 12px;margin:0 0 10px;background:#fff;font-size:13px}
+#aa .rswatch.seen{border-left-color:#0f6d72;background:#eef6f5}
+#aa .rswatch .ev{margin:4px 0}
 </style>
 """
 
@@ -2332,6 +2770,7 @@ def render():
         + '<button data-tab="person">By person</button>'
         + '<button data-tab="inv">Involvements</button>'
         + '<button data-tab="token">Tokens</button>'
+        + '<button data-tab="reset">Sign-in reset</button>'
         + '<button data-tab="todo">What to do</button></div>'
         + '<div class="pane" id="pane-person"><div class="row2">'
         +   '<div style="width:330px;flex:none">'
@@ -2383,6 +2822,7 @@ def render():
         +     '<div class="right" id="idet" style="max-width:520px">'
         +       'Pick an involvement to see who is in it.</div>'
         +   '</div></div>'
+        + RESET_PANE
         + '<div class="pane" id="pane-token"><div id="tsum" class="warn"></div>'
         +   '<input type="search" id="tq" placeholder="Search an owner or a login">'
         +   '<div id="tlist"></div></div>'
@@ -2391,7 +2831,431 @@ def render():
         +   ';var DC_SCRIPT_ID=' + safe_json(DC_SCRIPT_ID)
         +   ';var DC_API_BASE=' + safe_json(DC_API_BASE)
         +   ';var SCRIPT_FALLBACK=' + safe_json(get_script_name()) + ';</script>'
-        + JS + '</div>')
+        + JS + RESET_JS + '</div>')
+
+
+RESET_PANE = (
+    '<div class="pane" id="pane-reset">'
+    + '<div class="warn"><b>For when sign-ins may be exposed, like a breach at TouchPoint&reg;.</b> '
+    + 'Pick who, then what to reset. Nothing changes until you confirm. It uses the same actions as each '
+    + 'person\'s System tab, as you, one login at a time, and checks every login in the database afterwards. '
+    + 'What has been done is kept, so you can close the page and come back to see who still has to act.</div>'
+    + '<div id="rswatch" class="rswatch">Checking for TouchPoint\'s reset...</div>'
+    + '<div class="tfil rsince"><b>Count from</b> <input type="datetime-local" id="rssince" aria-label="Count changes from" '
+    +   'style="width:auto;margin:0;padding:5px 8px;border:1px solid #ccc;border-radius:5px;font:inherit"> '
+    +   '<button class="btn" id="rssinceset">Save for every admin</button> '
+    +   '<span class="muted" id="rssincenote">The day TouchPoint forced password resets, or the day you started.</span></div>'
+    + '<div id="rssum"></div>'
+    + '<div class="tfil">'
+    +   '<select id="rsscope" style="max-width:300px" aria-label="Who to list">'
+    +     '<option value="roles" selected>Logins with any role</option>'
+    +     '<option value="mfareq">Logins in roles that must use two-factor</option>'
+    +     '<option value="active">Anyone signed in during the last year</option>'
+    +     '<option value="all">Everyone with a login</option></select>'
+    +   '<select id="rsseen" style="max-width:190px" aria-label="Last seen">'
+    +     '<option value="">Seen any time</option><option value="30">Seen in the last 30 days</option>'
+    +     '<option value="90">Seen in the last 90 days</option><option value="365">Seen in the last year</option>'
+    +     '<option value="old">Not seen in a year</option></select>'
+    +   '<select id="rsrole" style="max-width:200px" aria-label="Role"></select>'
+    +   '<select id="rsmfa" style="max-width:170px" aria-label="Two-factor">'
+    +     '<option value="">Two-factor on or off</option><option value="on">Two-factor on</option>'
+    +     '<option value="off">Two-factor off</option></select>'
+    +   '<select id="rsstate" style="max-width:250px" aria-label="Password status">'
+    +     '<option value="">Any password status</option><option value="done">Changed since the date</option>'
+    +     '<option value="wait">Must change, not yet</option><option value="gap">Signed in since, not changed</option>'
+    +     '<option value="none">Not changed, not back yet</option><option value="here">Not reset from here</option></select>'
+    +   '<input type="search" id="rsq" placeholder="Search a name or login" style="max-width:220px;margin:0">'
+    +   '<button class="btn" id="rscsv" title="A spreadsheet of everyone the filters show, with email addresses">Download this list</button>'
+    + '</div>'
+    + '<div id="rsmore"></div>'
+    + '<div class="scroll" style="max-height:52vh"><table><thead><tr>'
+    +   '<th style="width:28px"><input type="checkbox" id="rsall" aria-label="Select everyone the filters show"></th>'
+    +   '<th>Person and login</th><th>Roles</th><th>Last seen</th><th>Password</th><th>Two-factor</th>'
+    + '</tr></thead><tbody id="rsbody"><tr><td colspan="6" class="muted">Loading...</td></tr></tbody></table></div>'
+    + '<div class="rsbar" id="rsbar"><div class="rsopts">'
+    +   '<label><input type="checkbox" id="rsopw" checked> Make them choose a new password at their next sign-in'
+    +     '<span class="muted">TouchPoint sends them to Change password the next time they sign in. It asks for '
+    +     'their current password first. No email is sent.</span></label>'
+    +   '<label><input type="checkbox" id="rsolock"> Also stop their current password working now, and email '
+    +     'them a link to set a new one<span class="muted" id="rsolocknote"></span></label>'
+    +   '<label><input type="checkbox" id="rsomfa"> Reset two-factor sign-in (only the logins that have it on)'
+    +     '<span class="muted" id="rsomfanote"></span></label>'
+    + '</div><div style="text-align:right"><div id="rscount" class="muted" style="margin-bottom:6px">Nobody selected</div>'
+    +   '<button class="btn go" id="rsgo" disabled>Reset</button></div></div>'
+    + '<div id="rsconfirm"></div><div id="rsrun"></div>'
+    + '<details class="sec" style="margin-top:12px"><summary><span class="t">What a reset cannot reach</span></summary>'
+    + '<div class="in">'
+    +   '<div class="li"><span class="w">Signed in now</span><span>Anyone already signed in stays signed in until '
+    +   'they have been idle for 10 hours. TouchPoint has no sign out everywhere, and its Set password page takes a '
+    +   'new password from a signed in session without the current one. Only TouchPoint can end live sign-ins.</span></div>'
+    +   '<div class="li"><span class="w">Mobile app</span><span>The TouchPoint mobile app stays signed in after a '
+    +   'password change. This cannot sign it out.</span></div>'
+    +   '<div class="li"><span class="w">Access tokens</span><span>Tokens keep working after a password change. '
+    +   'Revoke them on the Tokens tab.</span></div>'
+    +   '<div class="li"><span class="w">SSO</span><span>Logins in a role that must sign in with SSO are left alone '
+    +   'for passwords, because a password is not how they sign in.</span></div>'
+    +   '<div class="li"><span class="w">You</span><span>Your own logins are left out, so this page keeps working '
+    +   'while it runs. Change your own password from your profile.</span></div>'
+    + '</div></details>'
+    + '</div>')
+
+
+RESET_JS = r"""
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+// TouchPoint sends every request from a login that must change its password, must set up two-factor, or is signed
+// out, to that page: say which, instead of showing the page's HTML
+function blocked(u){ u=String(u||'');
+  if(/\/Account\/ChangePassword/i.test(u)) return 'TouchPoint is asking you to change your password before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/AuthSetup|\/Auth(\?|$)/i.test(u)) return 'TouchPoint is asking you to set up two-factor sign-in before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/Logon/i.test(u)) return 'You are signed out of TouchPoint. Sign in again, then reload this page.';
+  return ''; }
+function post(params, cb){
+  var x=new XMLHttpRequest();
+  x.open('POST', window.location.pathname, true);
+  x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+  x.onload=function(){
+    var why=blocked(x.responseURL);
+    if(why){ cb({ok:false, blocked:true, message:why}); return; }
+    if(!x.responseText){ cb({ok:false,message:'empty response from the server'}); return; }
+    try{ cb(JSON.parse(x.responseText)); }
+    catch(e){ var t=x.responseText; cb({ok:false,message:/^\s*</.test(t) ? 'TouchPoint answered with a page instead of data. Reload this page; if it happens again, open any TouchPoint page to see what it is asking for.' : t.substring(0,400)}); }
+  };
+  x.onerror=function(){ cb({ok:false,message:'request failed'}); };
+  var b=[]; for(var k in params){ b.push(k+'='+encodeURIComponent(params[k])); }
+  x.send(b.join('&'));
+}
+var R={rows:[], st:{}, sum:null, loaded:false, running:false, stop:false, sel:{}, shown:[]};
+
+function load(){
+  $('rsbody').innerHTML='<tr><td colspan="6" class="muted">Loading...</td></tr>';
+  post({aa_action:'resetlist', aa_scope:$('rsscope').value, aa_since:(R.since||'')}, function(r){
+    if(!r.ok){ $('rsbody').innerHTML='<tr><td colspan="6"><div class="danger">'+esc(r.message)+'</div></td></tr>'; return; }
+    R.rows=r.rows||[]; R.st=r.st||{}; R.sum=r.sum; R.more=r.more; R.tot=r.tot||{}; R.loaded=true; R.sel={};
+    R.since=r.since||''; R.savedSince=r.savedSince||''; R.sinceSaved=!!r.sinceSaved;
+    $('rssince').value=R.since.length===10 ? R.since+'T00:00' : R.since.replace(' ','T');
+    sinceNote(); roleOptions(); notes(); draw();
+  });
+}
+window.aaResetShow=function(){ if(!R.loaded && !R.running) load(); watch(); };
+var W={timer:null, seen:0, title:document.title};
+function fmt(t){ if(!t) return ''; var d=new Date(String(t).replace(' ','T')); if(isNaN(d)) return t;
+  return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function watch(){
+  clearTimeout(W.timer);
+  post({aa_action:'resetwatch'}, function(r){
+    var box=$('rswatch');
+    if(!r.ok){ box.className='rswatch'; box.textContent=r.blocked ? r.message : 'Could not check for TouchPoint\'s reset: '+(r.message||''); }
+    else {
+      var ev=r.events||[], n=r.n||0, pct=function(k){ return n ? Math.round(k*100/n)+'%' : ''; };
+      var say={pw:function(e){ return fmt(e.t)+': passwords were set for '+e.n+' logins in the same minute.'; },
+               links:function(e){ return fmt(e.t)+': password reset links were made for '+e.n+' logins in the same minute.'; },
+               mc:function(e){ return 'Between '+fmt(e.t)+' and '+fmt(e.to)+': '+e.n+' more logins were made to change their password.'; },
+               mfa:function(e){ return 'Between '+fmt(e.t)+' and '+fmt(e.to)+': two-factor was turned off for '+e.n+' logins.'; },
+               all:function(e){ return 'Nearly every login ('+pct(e.n)+') must change its password now.'; }};
+      box.className='rswatch'+(ev.length ? ' seen' : '');
+      box.innerHTML='<b>TouchPoint\'s reset:</b> '+(ev.length ? 'seen.' : 'not seen yet.')+
+        ev.map(function(e){ return '<div class="ev">'+esc(say[e.k](e))+(e.t ? ' <button class="btn" data-t="'+esc(e.t)+'">Count from this</button>' : '')+'</div>'; }).join('')+
+        '<div class="muted">Must change now: '+(r.mc||0)+' of '+n+' ('+pct(r.mc||0)+') &middot; two-factor on: '+(r.mfa||0)+
+        ' &middot; live reset links: '+(r.codes||0)+'. Checked '+esc(fmt(r.t))+'; again every 5 minutes while this tab is open. Watching since '+esc(fmt(r.first))+'.</div>';
+      [].forEach.call(box.querySelectorAll('button[data-t]'), function(b){ b.onclick=function(){
+        R.since=this.dataset.t; $('rssince').value=R.since.replace(' ','T'); load(); }; });
+      // a new sign of it while the page sits open: say so in the browser tab too
+      if(ev.length > W.seen && W.seen >= 0 && W.checked) document.title='TouchPoint reset seen - '+W.title;
+      W.seen=ev.length; W.checked=true;
+    }
+    schedule(300000);
+  });
+}
+// every 5 minutes while the tab is open and showing; a hidden page waits a minute at a time and checks once it is back
+function schedule(ms){ clearTimeout(W.timer); W.timer=setTimeout(function(){
+  if(document.hidden || !$('pane-reset').classList.contains('on')) schedule(60000); else watch(); }, ms); }
+document.addEventListener('visibilitychange', function(){ if(!document.hidden && document.title!==W.title && $('pane-reset').classList.contains('on')) document.title=W.title; });
+
+function day(s){ return s ? String(s).slice(0,10) : ''; }
+// against the date resets are counted from: changed since it, must change, signed in since without changing
+// (a gap when sign-in is supposed to force it), or not back yet
+function status(x){
+  var S=R.since||'';
+  if(x.lk && !(x.w && x.w > x.lk)) return 'wait';
+  if(S && x.w && x.w >= S) return 'done';
+  if(x.c) return 'wait';
+  if(S && x.s && x.s >= S) return 'gap';
+  return 'none';
+}
+function pwState(x){
+  if(x.sso) return ['', 'Signs in with SSO'];
+  var st=status(x);
+  if(st==='done') return ['done', 'Changed '+day(x.w)];
+  if(st==='wait') return ['wait', (x.lk && !(x.w && x.w > x.lk)) ? 'Old password stopped, link sent' : 'Must change at next sign-in'];
+  if(st==='gap') return ['bad', 'Signed in '+day(x.s)+', not changed'];
+  return ['', 'Not changed since '+day(R.since)];
+}
+function mfaState(x){
+  if(x.mf){
+    if(x.m) return ['done', 'Set up again'];
+    return (x.req && R.st.mfaon) ? ['wait', 'Must set up at next sign-in'] : ['', 'Off since reset (not required)'];
+  }
+  return x.m ? ['', 'On'] : ['', 'Off'];
+}
+function sinceNote(){
+  $('rssincenote').textContent = R.sinceSaved && R.since===R.savedSince ? 'Saved for every admin.' :
+    (R.sinceSaved ? 'Viewing a different date; the saved one is '+R.savedSince+'.' : 'Not saved yet. Set the day TouchPoint forced password resets, or the day you started, and save it.');
+}
+function seenDays(x){ if(!x.s) return null; var t=Date.parse(x.s.replace(' ','T')); return isNaN(t) ? null : (Date.now()-t)/864e5; }
+function roleOptions(){
+  var c={}; R.rows.forEach(function(x){ x.r.forEach(function(n){ c[n]=(c[n]||0)+1; }); });
+  var names=Object.keys(c).sort(function(a,b){ return c[b]-c[a] || (a<b?-1:1); });
+  var cur=$('rsrole').value;
+  $('rsrole').innerHTML='<option value="">Any role</option><option value="-">No role</option>'+names.map(function(n){
+    return '<option value="'+esc(n)+'">'+esc(n)+' ('+c[n]+')</option>'; }).join('');
+  $('rsrole').value=cur;
+}
+function notes(){
+  var h=R.st.hours||24, req=(R.st.mfareq||[]).join(', ');
+  $('rsolocknote').textContent='Sets a random password nobody knows, so the old one stops working at once, and sends '+
+    'TouchPoint\'s own password reset email, with a link good for '+h+' hours. Use it when the password itself may be '+
+    'known. Someone with no email address on file has no way back in until you help them.';
+  $('rsomfanote').textContent='Clears their two-factor app setup and remembered devices, so the next setup gets a new key. '+
+    (R.st.mfaon && req ? 'Anyone in '+req+' must set it up again at their next sign-in. Everyone else has it off until they turn it back on.'
+      : 'Two-factor is not required for any role here, so it stays off until they turn it back on.');
+}
+function filtered(){
+  var qv=($('rsq').value||'').toLowerCase(), seen=$('rsseen').value, role=$('rsrole').value, mfa=$('rsmfa').value, st=$('rsstate').value;
+  return R.rows.filter(function(x){
+    if(qv && (x.n+' '+x.l).toLowerCase().indexOf(qv)<0) return false;
+    if(seen){ var d=seenDays(x); if(seen==='old'){ if(d!==null && d<=365) return false; } else if(d===null || d>parseInt(seen,10)) return false; }
+    if(role==='-'){ if(x.r.length) return false; } else if(role && x.r.indexOf(role)<0) return false;
+    if(mfa==='on' && !x.m) return false; if(mfa==='off' && x.m) return false;
+    if(st==='here'){ if(x.pw||x.lk||x.mf) return false; } else if(st && status(x)!==st) return false;
+    return true;
+  });
+}
+function selectable(x){ return !x.mine; }
+// logins outside apps sign in with (TouchPoint's API roles): stopping their password breaks the connection
+function isApi(x){ return x.r.indexOf('ApiOnly')>=0 || x.r.indexOf('ApiWrite')>=0; }
+function draw(){
+  var rows=filtered(); R.shown=rows;
+  var shown=rows.slice(0,600);
+  $('rsmore').innerHTML=(R.more ? '<div class="warn">This church has more logins than one list holds. Narrow "who" to see the rest.</div>' : '')+
+    (rows.length>shown.length ? '<div class="muted" style="margin:4px 0">Showing the first '+shown.length+' of '+rows.length+
+    '. The box at the top selects all '+rows.length+'.</div>' : '');
+  $('rsbody').innerHTML = shown.length ? shown.map(function(x){
+    var p=pwState(x), m=mfaState(x), roles=x.r.slice(0,3).join(', ')+(x.r.length>3 ? ' +'+(x.r.length-3) : '');
+    var tags=(x.mine?' <span class="tag mine">you</span>':'')+(x.d?' <span class="tag d">deceased or archived</span>':'')+
+      (x.k?' <span class="tag d">locked out</span>':'')+(!x.e?' <span class="tag">no email</span>':'')+(isApi(x)?' <span class="tag">API login</span>':'');
+    return '<tr'+(x.mine?' class="rsoff"':'')+'><td><input type="checkbox" class="rscb" data-u="'+x.u+'"'+(R.sel[x.u]?' checked':'')+
+      (selectable(x)?'':' disabled title="Your own login is left out"')+' aria-label="Select '+esc(x.n)+'"></td>'+
+      '<td><a href="/Person2/'+x.p+'#tab-user" target="_blank" rel="noopener">'+esc(x.n)+'</a>'+tags+
+      '<div class="muted mono">'+esc(x.l)+'</div></td>'+
+      '<td title="'+esc(x.r.join(', '))+'">'+esc(roles||'none')+'</td>'+
+      '<td class="mono">'+esc(day(x.s)||'never')+'</td>'+
+      '<td><span class="rst '+p[0]+'">'+esc(p[1])+'</span></td>'+
+      '<td><span class="rst '+m[0]+'">'+esc(m[1])+'</span>'+(x.req && !x.m && !x.mf && R.st.mfaon ? ' <span class="muted">required</span>' : '')+'</td></tr>';
+  }).join('') : '<tr><td colspan="6" class="muted">Nobody matches these filters.</td></tr>';
+  syncAll(); count(); drawSum(rows);
+}
+function syncAll(){ var can=R.shown.filter(selectable); $('rsall').checked = can.length>0 && can.every(function(x){ return R.sel[x.u]; }); }
+function pl(n, one, many){ return n+' '+(n===1 ? one : many); }
+function chosen(){ return R.rows.filter(function(x){ return R.sel[x.u] && selectable(x); }); }
+function count(){
+  var c=chosen(), n=c.length;
+  $('rscount').textContent = n ? pl(n,'login','logins')+' selected' : 'Nobody selected';
+  var any=$('rsopw').checked || $('rsomfa').checked;
+  if($('rsolock').checked && !$('rsopw').checked) $('rsopw').checked=true;
+  $('rsgo').disabled = !n || !any || R.running;
+  $('rsgo').textContent = n ? 'Reset '+pl(n,'login','logins') : 'Reset';
+}
+function drawSum(rows){
+  rows=(rows||R.shown).filter(function(x){ return !x.sso; });
+  var n=rows.length, c={done:0, wait:0, gap:0, none:0}, mon=0, reqoff=0;
+  rows.forEach(function(x){ c[status(x)]++; if(x.m) mon++; else if(x.req && R.st.mfaon) reqoff++; });
+  var pct=n ? Math.round(c.done*100/n) : 0, S=day(R.since)+(R.since.length>10 ? ' '+R.since.slice(11) : '');
+  var line=function(k, t, cls){ return c[k] ? '<div class="'+(cls||'muted')+'">'+c[k]+' '+t+'</div>' : ''; };
+  var h='<div class="rsum"><div><div class="muted">Passwords changed since '+esc(S)+'</div><b>'+c.done+'</b> of '+n+' ('+pct+'%)'+
+    '<div class="rsprog"><i style="width:'+pct+'%"></i></div>'+
+    line('wait','must change, not yet')+line('gap','signed in since without changing','bad')+line('none','not changed, not back yet')+'</div>'+
+    '<div><div class="muted">Two-factor now</div><b>'+mon+'</b> of '+n+' have it on'+
+    (reqoff ? '<div class="bad">'+reqoff+' in roles that require it have it off</div>' : '')+'</div>';
+  var s=R.sum||{};
+  if(s.pw || s.mfa) h+='<div><div class="muted">Reset from here</div>'+(s.pw ? '<b>'+s.pwdone+'</b> of '+s.pw+' chose a new password' : '')+
+    (s.mfa ? '<div class="muted">'+s.mfadone+' of '+s.mfa+' set two-factor up again'+(s.mfawait ? ', '+s.mfawait+' must still' : '')+'</div>' : '')+'</div>';
+  h+='</div>';
+  if(R.more && R.tot && R.tot.n) h+='<div class="muted" style="margin:-4px 0 10px">The list holds the first '+R.rows.length+'. All '+R.tot.n+
+    ' logins in this group: '+R.tot.changed+' changed since the date, '+R.tot.waiting+' must change, '+R.tot.gap+' signed in without changing, '+
+    R.tot.mfaon+' with two-factor on.</div>';
+  // changes per day, and a same-minute cluster: a bulk change (TouchPoint's), not people choosing passwords
+  var days={}, mins={}, top=null;
+  rows.forEach(function(x){ if(R.since && x.w && x.w >= R.since){ var d=x.w.slice(0,10), m=x.w.slice(0,16); days[d]=(days[d]||0)+1; mins[m]=(mins[m]||0)+1; } });
+  Object.keys(mins).forEach(function(m){ if(!top || mins[m]>mins[top]) top=m; });
+  var dk=Object.keys(days).sort().slice(-21), mx=0; dk.forEach(function(d){ mx=Math.max(mx, days[d]); });
+  if(dk.length) h+='<details class="sec"><summary><span class="t">Changes per day</span><span class="pill">'+c.done+'</span></summary><div class="in">'+
+    dk.map(function(d){ return '<div class="li"><span class="w">'+esc(d)+'</span><span style="flex:1"><span style="display:inline-block;height:9px;border-radius:3px;background:#0f6d72;width:'+
+      Math.max(2, Math.round(days[d]*100/mx))+'%"></span></span><span class="mono">'+days[d]+'</span></div>'; }).join('')+'</div></details>';
+  if(top && mins[top]>=20 && mins[top]>=c.done*0.3){
+    var after=top.slice(0,14)+('0'+(parseInt(top.slice(14,16),10)+1)).slice(-2);
+    if(top.slice(14,16)==='59') after=top.slice(0,11)+('0'+(parseInt(top.slice(11,13),10)+1)).slice(-2)+':00';
+    h+='<div class="warn"><b>'+mins[top]+' passwords changed in the same minute, '+esc(top)+'.</b> That is a bulk change, most likely TouchPoint\'s, '+
+      'not people choosing new ones. <button class="btn" id="rsafter" data-t="'+esc(after)+'">Count from after it</button></div>';
+  }
+  $('rssum').innerHTML=h;
+  var b=$('rsafter'); if(b) b.onclick=function(){ R.since=this.dataset.t; $('rssince').value=R.since.replace(' ','T'); load(); };
+}
+
+$('rsbody').addEventListener('change', function(e){
+  var cb=e.target.closest ? e.target.closest('.rscb') : null; if(!cb) return;
+  if(cb.checked) R.sel[cb.dataset.u]=true; else delete R.sel[cb.dataset.u];
+  syncAll(); count();
+});
+$('rsall').onchange=function(){
+  var on=this.checked; R.shown.filter(selectable).forEach(function(x){ if(on) R.sel[x.u]=true; else delete R.sel[x.u]; });
+  [].forEach.call(document.querySelectorAll('#rsbody .rscb:not([disabled])'), function(c){ c.checked=on; });
+  count();
+};
+['rsseen','rsrole','rsmfa','rsstate'].forEach(function(id){ $(id).onchange=draw; });
+$('rssince').onchange=function(){ var v=(this.value||'').replace('T',' ').slice(0,16); if(!v) return; R.since=v; if(!R.running) load(); };
+$('rssinceset').onclick=function(){
+  var v=($('rssince').value||'').replace('T',' ').slice(0,16); if(!v) return;
+  post({aa_action:'resetsince', aa_since:v}, function(r){
+    if(!r.ok){ $('rssincenote').textContent=r.message||'Did not save.'; return; }
+    R.since=r.since; R.savedSince=r.since; R.sinceSaved=true; sinceNote(); draw(); });
+};
+// everyone the filters show, as a spreadsheet: who to nudge
+$('rscsv').onclick=function(){
+  var q=function(v){ v=String(v==null?'':v); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+  var lines=[['Name','Login','Email','Roles','Last seen','Password','Two-factor'].join(',')];
+  R.shown.forEach(function(x){ lines.push([x.n, x.l, x.em, x.r.join('; '), x.s, pwState(x)[1], mfaState(x)[1]].map(q).join(',')); });
+  var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([lines.join('\r\n')], {type:'text/csv'}));
+  a.download='sign-in-reset-'+(R.since||'').slice(0,10)+'.csv'; document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+};
+$('rsq').oninput=draw;
+$('rsscope').onchange=function(){ if(!R.running) load(); };
+['rsopw','rsolock','rsomfa'].forEach(function(id){ $(id).onchange=function(){
+  if(id==='rsopw' && !this.checked) $('rsolock').checked=false; count(); }; });
+
+/* ---- confirm, then run ---- */
+$('rsgo').onclick=function(){
+  var c=chosen(), o={pw:$('rsopw').checked, lock:$('rsolock').checked, mfa:$('rsomfa').checked};
+  var pwn=o.pw ? c.filter(function(x){ return !x.sso; }).length : 0, sson=o.pw ? c.length-pwn : 0;
+  var mf=o.mfa ? c.filter(function(x){ return x.m; }) : [];
+  var mreq=mf.filter(function(x){ return x.req && R.st.mfaon; }).length;
+  var noemail=o.lock ? c.filter(function(x){ return !x.sso && !x.e; }).length : 0;
+  var apis=o.lock ? c.filter(function(x){ return !x.sso && isApi(x); }) : [];
+  var li=[];
+  if(o.pw) li.push('<li><b>'+pl(pwn,'person','people')+'</b> must choose a new password at their next sign-in'+(sson ? ' ('+pl(sson,'login','logins')+' that sign in with SSO are skipped)' : '')+'.</li>');
+  if(o.lock) li.push('<li>Their current passwords stop working now, and <b>'+pl(pwn-noemail,'email goes','emails go')+'</b> out with a reset link'+
+    (noemail ? '. <span class="bad">'+pl(noemail,'person has','people have')+' no email address and will need your help to get back in.</span>' : '.')+'</li>');
+  if(apis.length) li.push('<li class="bad">'+pl(apis.length,'is an API login','are API logins')+' ('+apis.slice(0,4).map(function(x){ return esc(x.l); }).join(', ')+
+    (apis.length>4?', ...':'')+'). Stopping their password breaks any app or connection that signs in with it. Untick them unless you mean to.</li>');
+  if(o.mfa) li.push('<li><b>'+pl(mf.length,'login','logins')+'</b> '+(mf.length===1?'has':'have')+' two-factor reset'+(mf.length ? ': '+mreq+' must set it up again at their next sign-in, '+
+    (mf.length-mreq)+' will have it off until they turn it back on' : ' (none of them have it on)')+'.</li>');
+  var mins=Math.max(1, Math.round(c.length*(1+(o.lock?1:0)+(o.mfa?0.5:0))*0.5/60));
+  $('rsconfirm').innerHTML='<div class="danger"><b>Reset '+pl(c.length,'login','logins')+'?</b><ul style="margin:6px 0 8px 18px;padding:0">'+
+    li.join('')+'</ul><div class="muted" style="margin-bottom:8px">About '+mins+' minute'+(mins===1?'':'s')+'. Keep this page open while it runs; '+
+    'Stop is safe at any point and what was done stays done.</div>'+
+    '<button class="btn go" id="rsyes">Yes, reset them</button> <button class="btn" id="rsno">Cancel</button></div>';
+  $('rsno').onclick=function(){ $('rsconfirm').innerHTML=''; };
+  $('rsyes').onclick=function(){ $('rsconfirm').innerHTML=''; run(c.map(function(x){ return x.u; }), o); };
+};
+
+function form(o){ var b=[]; for(var k in o){ var v=o[k];
+  if(v instanceof Array) v.forEach(function(x){ b.push(encodeURIComponent(k)+'='+encodeURIComponent(x)); });
+  else b.push(encodeURIComponent(k)+'='+encodeURIComponent(v)); } return b.join('&'); }
+// TouchPoint's own admin actions, as the signed in admin; redirects are followed, and landing on the sign-in page means
+// the session ended, which stops the run
+function tp(method, url, body, cb){
+  var x=new XMLHttpRequest(); x.open(method, url, true);
+  if(body!=null) x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+  x.onload=function(){ var why=blocked(x.responseURL); cb(x.status>=200 && x.status<400 && !why, !!why, x.status, why); };
+  x.onerror=function(){ cb(false, false, 0); };
+  x.send(body);
+}
+function rndPass(){
+  var U='ABCDEFGHJKLMNPQRSTUVWXYZ', L='abcdefghijkmnopqrstuvwxyz', D='23456789', S='!@#$%^*-_=+?', A=U+L+D+S;
+  var a=new Uint32Array(32); window.crypto.getRandomValues(a);
+  var o=[U[a[0]%U.length], L[a[1]%L.length], D[a[2]%D.length], S[a[3]%S.length]];
+  for(var i=4;i<28;i++) o.push(A[a[i]%A.length]);
+  for(var j=o.length-1;j>0;j--){ var k=a[(j%28)+4]%(j+1), t=o[j]; o[j]=o[k]; o[k]=t; }
+  return o.join('');
+}
+function one(x, o, done){
+  var r={uid:x.uid}, steps=[];
+  if(o.pw && !x.sso && !x.mine) steps.push(function(next){
+    tp('POST', '/Person2/UserUpdate/'+x.uid, form({u:x.login, p:(o.lock ? rndPass() : ''), sendwelcome:'false', mustchangepassword:'true', role:x.roles}),
+      function(ok, out, st, why){ r.pw=true; r.pwcall=ok; if(out){ r.out=true; r.why=why; } next(); }); });
+  if(o.pw && o.lock && !x.sso && !x.mine && x.email) steps.push(function(next){
+    tp('POST', '/Account/ForgotPassword', form({UsernameOrEmail:x.login}), function(ok, out, st, why){ r.lock=true; r.mail=ok; if(out){ r.out=true; r.why=why; } next(); }); });
+  if(o.mfa && x.mfa && !x.mine) steps.push(function(next){
+    tp('GET', '/Person2/Disable2FA/'+x.uid, null, function(ok, out, st, why){ r.mfa=true; r.mfacall=ok; if(out){ r.out=true; r.why=why; } next(); }); });
+  (function go(i){ if(i>=steps.length || r.out){ done(r); return; } steps[i](function(){ go(i+1); }); })(0);
+}
+function run(uids, o){
+  R.running=true; R.stop=false; count();
+  var total=uids.length, at=0, tally={pw:0, lock:0, mfa:0, fail:0, skip:0}, bad=[], fails=[];
+  var box=$('rsrun');
+  function paint(msg){
+    box.innerHTML='<div class="warn"><b>'+esc(msg)+'</b><div class="rsprog"><i style="width:'+Math.round(at*100/Math.max(total,1))+'%"></i></div>'+
+      at+' of '+total+' checked. '+pl(tally.pw,'must','must')+' choose a new password, '+(o.lock ? pl(tally.lock,'old password','old passwords')+' stopped, ' : '')+
+      tally.mfa+' two-factor reset'+(tally.fail ? ', <span class="bad">'+tally.fail+' did not take</span>' : '')+'.'+
+      (R.running ? ' <button class="btn" id="rsstop" style="margin-left:8px">Stop</button>' : '')+'</div>'+
+      (bad.length ? '<div class="danger"><b>Stopped: roles changed on '+pl(bad.length,'login','logins')+'.</b> Put these back on the System tab now: '+
+        bad.map(function(b){ return esc(b.login)+' had '+esc(b.was.join(', ')||'no roles')+', now '+esc(b.now.join(', ')||'none'); }).join('; ')+'</div>' : '')+
+      (fails.length ? '<div class="muted">Did not take: '+fails.map(esc).join(', ')+'. Try them again, or open them from the list.</div>' : '');
+    var s=$('rsstop'); if(s) s.onclick=function(){ R.stop=true; this.disabled=true; this.textContent='Stopping...'; };
+  }
+  function finish(msg){ R.running=false; paint(msg); R.sel={}; load(); }
+  paint('Working...');
+  (function batch(){
+    if(R.stop) return finish('Stopped. What was done stays done.');
+    if(at>=total) return finish('Done.');
+    var ids=uids.slice(at, at+10);
+    post({aa_action:'resetprep', aa_ids:ids.join(',')}, function(p){
+      if(!p.ok) return finish('Stopped. '+(p.message||'Could not read the logins.'));
+      var list=p.logins||[], results=[], left=list.length, idx=0, outFlag=false, outWhy='';
+      if(!left){ at+=ids.length; return batch(); }
+      function next(){
+        if(idx>=list.length) return;
+        var x=list[idx++];
+        if(x.mine){ tally.skip++; results.push({uid:x.uid}); if(--left===0) check(); else next(); return; }
+        one(x, o, function(r){ r.x=x; results.push(r); if(r.out){ outFlag=true; outWhy=r.why||outWhy; } if(--left===0) check(); else next(); });
+      }
+      for(var c=0;c<3;c++) next();
+      function check(){
+        var pw=[], lock=[], mfa=[];
+        results.forEach(function(r){ if(r.pw) pw.push(r.uid+':'+r.x.roles.join(',')); if(r.lock) lock.push(r.uid); if(r.mfa) mfa.push(r.uid); });
+        var after=function(){
+          at+=ids.length;
+          if(outFlag) return finish('Stopped. '+(outWhy||'You were signed out of TouchPoint. Sign in again, then run the rest.'));
+          if(bad.length) return finish('Stopped.');
+          batch();
+        };
+        if(!pw.length && !lock.length && !mfa.length) return after();
+        post({aa_action:'resetverify', aa_now:p.now, aa_pw:pw.join(';'), aa_lock:lock.join(','), aa_mfa:mfa.join(',')}, function(v){
+          if(v.res){
+            results.forEach(function(r){
+              var got=v.res[r.uid]||{}, failed=false;
+              if(r.pw){ if(got.pw) tally.pw++; else failed=true; }
+              if(r.lock){ if(got.lock) tally.lock++; else failed=true; }
+              if(r.mfa){ if(got.mfa) tally.mfa++; else failed=true; }
+              if(failed){ tally.fail++; fails.push(r.x.login); }
+            });
+          } else { tally.fail+=results.length; }
+          (v.rolesBad||[]).forEach(function(b){ bad.push(b); });
+          paint('Working...');
+          after();
+        });
+      }
+    });
+  })();
+}
+if((window.location.hash||'')==='#reset') window.aaResetShow();
+})();
+</script>
+"""
 
 
 JS = r"""
@@ -2402,14 +3266,23 @@ var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
 var sel=null, rsel=null, rfilter='all';
 
+// TouchPoint sends every request from a login that must change its password, must set up two-factor, or is signed
+// out, to that page: say which, instead of showing the page's HTML
+function blocked(u){ u=String(u||'');
+  if(/\/Account\/ChangePassword/i.test(u)) return 'TouchPoint is asking you to change your password before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/AuthSetup|\/Auth(\?|$)/i.test(u)) return 'TouchPoint is asking you to set up two-factor sign-in before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/Logon/i.test(u)) return 'You are signed out of TouchPoint. Sign in again, then reload this page.';
+  return ''; }
 function post(params, cb){
   var x=new XMLHttpRequest();
   x.open('POST', window.location.pathname, true);
   x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
   x.onload=function(){
+    var why=blocked(x.responseURL);
+    if(why){ cb({ok:false, blocked:true, message:why}); return; }
     if(!x.responseText){ cb({ok:false,message:'empty response from the server'}); return; }
     try{ cb(JSON.parse(x.responseText)); }
-    catch(e){ cb({ok:false,message:x.responseText.substring(0,400)}); }
+    catch(e){ var t=x.responseText; cb({ok:false,message:/^\s*</.test(t) ? 'TouchPoint answered with a page instead of data. Reload this page; if it happens again, open any TouchPoint page to see what it is asking for.' : t.substring(0,400)}); }
   };
   x.onerror=function(){ cb({ok:false,message:'request failed'}); };
   if(typeof SCRIPT_NAME!=='undefined' && SCRIPT_NAME && !params.script_name){
@@ -3355,7 +4228,7 @@ function drawTokens(){
 function showTab(which){
   // every tab button's data-tab has to appear here or the click falls through
   // to the default and lands on By role
-  var known={role:1,person:1,inv:1,token:1,todo:1};
+  var known={role:1,person:1,inv:1,token:1,todo:1,reset:1};
   if(!known[which]) which='role';
   document.querySelectorAll('#aa .tabs button').forEach(function(x){
     x.classList.toggle('on', x.dataset.tab===which); });
@@ -3364,6 +4237,7 @@ function showTab(which){
   // the log is the one pane whose content can change while you sit on the
   // page, so it is re-read on every visit rather than trusted from load time
   if(which === 'todo' && typeof loadLog === 'function') loadLog();
+  if(which === 'reset' && window.aaResetShow) window.aaResetShow();
   // keep it in the url so a refresh, or coming back from a link, lands where
   // you were rather than resetting to the first tab
   try{ history.replaceState(null,'','#'+which); }catch(e){ }
@@ -3593,16 +4467,25 @@ function renderUpdateBanner(){
     });
   };
 }
+function vNewer(a, b){
+  var x=String(a).split('.'), y=String(b).split('.');
+  for(var i=0;i<Math.max(x.length,y.length);i++){
+    var p=parseInt(x[i]||'0',10)||0, q=parseInt(y[i]||'0',10)||0;
+    if(p!==q) return p>q;
+  }
+  return false;
+}
 (function checkForUpdate(){
   try{
     var x=new XMLHttpRequest();
-    x.open('GET', DC_API_BASE+'/script-versions', true);
+    x.open('GET', DC_API_BASE+'/script-versions?s=' + encodeURIComponent(DC_SCRIPT_ID) + '&v=' + encodeURIComponent(APP_VERSION), true);
     x.timeout=5000;
     x.onreadystatechange=function(){
       if(x.readyState!==4||x.status!==200) return;
       try{
         var v=JSON.parse(x.responseText)[DC_SCRIPT_ID];
-        if(v && v!==APP_VERSION){ APP_LATEST=v; renderUpdateBanner(); }
+        // only a NEWER version: a copy ahead of the published one must not be offered a downgrade
+        if(v && vNewer(v, APP_VERSION)){ APP_LATEST=v; renderUpdateBanner(); }
       }catch(e){}
     };
     x.send();
