@@ -48,11 +48,29 @@ WHAT IT CHANGES
   each login's exact roles back (that Save replaces them), checks every login
   in the database afterwards, and keeps what was done in Special Content
   TPxi_AccessAudit_Resets so the completion view survives the page.
+  Recent changes (1.2.0): new logins, role changes, tokens and scripts with who/when/where
+  from ActivityLog, UserTokens and Content, plus warning signs: password spraying and reset
+  floods by IP, staff lockouts, email changes on role holders (ChangeLog + ChangeDetails),
+  powerful-role sign-ins from new IPs matched against attacking IPs, large email sends.
+  Kiosks & printers (1.2.0): which TouchPoint Print Service computers and door kiosks have
+  stopped, and why, from CheckInPrinters (computer, login, stations, last sign-in), labels
+  still waiting in PrintJob, the device logins (locked out, failed sign-ins, new password,
+  must change, two-factor setup) and CheckInTimes. Read-only; refreshes every minute.
   It also monitors resets however they happen, against a "count from" date
   saved for every admin (TPxi_AccessAudit_ResetSince), and watches for
   TouchPoint's own push: counts saved at each check (TPxi_AccessAudit_ResetWatch)
   date a jump in "must change", and same-minute bursts of new passwords or reset
   links show a bulk change.
+
+VERSION NOTES
+  1.2.0  Kiosks & printers tab. Recent changes tab (last 7/30/90 days or custom
+         dates) with warning signs, login levels (Top access / Staff / Leader /
+         Member), Forgot password outcomes, registration payments, giving
+         changes, and a fingerprint watch on online giving settings.
+  1.1.0  Sign-in reset tab (force a new password at next sign-in, optional
+         reset email, two-factor reset) with filters and completion; reset
+         monitoring and a watch for TouchPoint's own push; clear messages when
+         TouchPoint redirects to change password or two-factor setup.
 
 TWO THINGS DELIBERATELY NOT USED
   model.TaskNoteMassComplete sets taskNote.Notes = note on every row, which
@@ -77,7 +95,7 @@ import datetime
 import re
 import traceback
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 ROLE_MAP_CONTENT = "TPxi_AccessAudit_RoleMap"
 
 # --- Auto update, see TPxi/AutoUpdate/README.md ----------------------------
@@ -1905,6 +1923,963 @@ def reset_watch():
     return out
 
 
+def kiosk_status():
+    """Kiosks and printers that have stopped, and why. Read fresh on every call (the page asks
+    once a minute while it is open).
+
+      Print services   CheckInPrinters: one row per computer running TouchPoint Print
+                       Service, the login it signs in with (authUsername), the stations it
+                       prints for (kioskName) and when it last signed in (UpdatedDate).
+      Waiting labels   PrintJob: a label still holding its station name has not printed
+                       (TouchPoint blanks the station once it prints). Waiting past 90
+                       seconds means that station's print service is not printing.
+      Device logins    the logins print services sign in with, logins holding Checkin that
+                       look like a shared device login, and logins with desk device codes.
+                       Locked out, failed sign-ins, a new password, must change and
+                       two-factor setup are what stop the devices using them.
+      Door kiosks      CheckInTimes.location, the last check-in at each one.
+    TouchPoint's browser kiosks (/CheckIn) keep their login in the browser and record nothing
+    per kiosk, so a kiosk that cannot sign in shows up only through its login."""
+    st = reset_settings()
+    out = {"ok": True, "printers": [], "waiting": [], "logins": [], "doors": [], "st": st}
+    for r in q.QuerySql("SELECT CONVERT(varchar(19), GETDATE(), 120) AS N"):
+        out["now"] = sval(r, "N", "")
+    J = "CASE WHEN ISJSON(cp.Data) = 1 THEN cp.Data ELSE '{}' END"
+    try:
+        for r in q.QuerySql("""
+                SELECT cp.Id AS Svc, CONVERT(varchar(19), cp.UpdatedDate, 120) AS Seen,
+                       JSON_VALUE(%(j)s, '$.authUsername') AS Login,
+                       (SELECT STRING_AGG(CAST(REPLACE(pr.kioskName, ' ', '') AS nvarchar(max)), ',')
+                          FROM OPENJSON(%(j)s, '$.printers') WITH (kioskName nvarchar(200)) pr
+                          WHERE ISNULL(pr.kioskName, '') <> '') AS Stations,
+                       (SELECT STRING_AGG(CAST(pr.printerName AS nvarchar(max)), ', ')
+                          FROM OPENJSON(%(j)s, '$.printers') WITH (printerName nvarchar(200)) pr
+                          WHERE ISNULL(pr.printerName, '') <> '') AS Printers
+                FROM dbo.CheckInPrinters cp WITH (NOLOCK)
+                WHERE ISNULL(cp.Id, '') <> ''
+                ORDER BY cp.Id""" % {"j": J}):
+            out["printers"].append({"svc": sval(r, "Svc", ""), "seen": sval(r, "Seen", "") or "",
+                                    "login": sval(r, "Login", "") or "",
+                                    "stations": [x for x in unicode(sval(r, "Stations", "") or "").split(",") if x],
+                                    "printers": sval(r, "Printers", "") or ""})
+    except Exception as e:
+        out["printerError"] = str(e)[:200]
+    for r in q.QuerySql("""
+            SELECT REPLACE(Id, ' ', '') AS St, COUNT(*) AS N, DATEDIFF(second, MIN(Stamp), GETDATE()) AS Oldest
+            FROM dbo.PrintJob WITH (NOLOCK)
+            WHERE LEN(LTRIM(RTRIM(ISNULL(Id, '')))) > 0 AND Id NOT LIKE 'OVDRY%' AND Id NOT LIKE 'PTDRY%'
+            GROUP BY REPLACE(Id, ' ', '')"""):
+        out["waiting"].append({"st": sval(r, "St", ""), "n": sval(r, "N", 0) or 0, "secs": sval(r, "Oldest", 0) or 0})
+    for r in q.QuerySql("""
+            SELECT TOP 1 CONVERT(varchar(19), MAX(Stamp), 120) AS T FROM dbo.PrintJob WITH (NOLOCK)
+            WHERE LEN(LTRIM(RTRIM(ISNULL(Id, '')))) = 0"""):
+        out["lastPrinted"] = sval(r, "T", "") or ""
+    names = sorted(set(p["login"].lower() for p in out["printers"] if p["login"]))
+    looks = " OR ".join("u.Username LIKE '%%%s%%' OR p.Name LIKE '%%%s%%'" % (w, w)
+                        for w in ("kiosk", "checkin", "check-in", "check in", "print", "station", "lobby", "desk"))
+    # desks: OneVisit device codes (TPxi Go installs use the same device type, and are people, not devices)
+    where = ["EXISTS (SELECT 1 FROM dbo.MobileAppDevices d WITH (NOLOCK) WHERE d.userID = u.UserId AND d.deviceTypeID = 3 AND d.instanceID LIKE 'onevisit-%')",
+             "(EXISTS (SELECT 1 FROM dbo.UserRole ur WITH (NOLOCK) JOIN dbo.Roles rr WITH (NOLOCK) ON rr.RoleId = ur.RoleId "
+             "WHERE ur.UserId = u.UserId AND rr.RoleName = 'Checkin') AND (%s))" % looks]
+    if names:
+        where.insert(0, "LOWER(u.Username) IN (%s)" % _in_sql(names))
+    req = set(st["mfareq"])
+    for r in q.QuerySql("""
+            SELECT TOP 200 u.UserId, u.PeopleId, u.Username, ISNULL(p.Name2, u.Username) AS Nm,
+                   CAST(ISNULL(u.MustChangePassword, 0) AS int) AS Mc, CAST(ISNULL(u.IsLockedOut, 0) AS int) AS Locked,
+                   CONVERT(varchar(19), u.LastLockedOutDate, 120) AS LockedAt,
+                   ISNULL(u.FailedPasswordAttemptCount, 0) AS Fails,
+                   CONVERT(varchar(19), u.FailedPasswordAttemptWindowStart, 120) AS FailStart,
+                   CONVERT(varchar(19), u.LastPasswordChangedDate, 120) AS PwChanged,
+                   CONVERT(varchar(19), u.LastLoginDate, 120) AS LastLogin,
+                   CONVERT(varchar(19), u.LastActivityDate, 120) AS LastAct,
+                   CAST(ISNULL(u.MFAEnabled, 0) AS int) AS Mfa,
+                   CASE WHEN EXISTS (SELECT 1 FROM dbo.PeopleExtra e WITH (NOLOCK) WHERE e.PeopleId = u.PeopleId
+                        AND e.Field = 'TwoFactorAuthSetupRequired' AND e.BitValue = 0) THEN 1 ELSE 0 END AS Exempt,
+                   (SELECT COUNT(*) FROM dbo.MobileAppDevices d WITH (NOLOCK) WHERE d.userID = u.UserId AND d.deviceTypeID = 3 AND d.instanceID LIKE 'onevisit-%%') AS Desks,
+                   (SELECT CONVERT(varchar(19), MAX(d.lastSeen), 120) FROM dbo.MobileAppDevices d WITH (NOLOCK)
+                     WHERE d.userID = u.UserId AND d.deviceTypeID = 3 AND d.instanceID LIKE 'onevisit-%%') AS DeskSeen,
+                   %s AS Roles
+            FROM dbo.Users u WITH (NOLOCK)
+            LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId
+            WHERE %s
+            ORDER BY u.Username""" % (ROLES_OF, " OR ".join(where))):
+        roles = _role_list(sval(r, "Roles", ""))
+        out["logins"].append({"u": sval(r, "UserId", 0), "p": sval(r, "PeopleId", 0) or 0, "l": sval(r, "Username", ""),
+                              "n": sval(r, "Nm", ""), "mc": sval(r, "Mc", 0) == 1, "locked": sval(r, "Locked", 0) == 1,
+                              "lockedAt": sval(r, "LockedAt", "") or "", "fails": sval(r, "Fails", 0) or 0,
+                              "failStart": sval(r, "FailStart", "") or "", "pw": sval(r, "PwChanged", "") or "",
+                              "login": sval(r, "LastLogin", "") or "", "act": sval(r, "LastAct", "") or "",
+                              "mfa": sval(r, "Mfa", 0) == 1, "exempt": sval(r, "Exempt", 0) == 1,
+                              "req": bool(req & set(roles)), "desks": sval(r, "Desks", 0) or 0,
+                              "deskSeen": sval(r, "DeskSeen", "") or "", "r": roles})
+    for r in q.QuerySql("""
+            SELECT location AS Loc, COUNT(*) AS N, CONVERT(varchar(19), MAX(CheckInTime), 120) AS Last
+            FROM dbo.CheckInTimes WITH (NOLOCK)
+            WHERE CheckInTime >= DATEADD(day, -30, GETDATE()) AND ISNULL(location, '') <> ''
+            GROUP BY location ORDER BY location"""):
+        out["doors"].append({"k": sval(r, "Loc", ""), "n": sval(r, "N", 0) or 0, "last": sval(r, "Last", "") or ""})
+    return out
+
+
+# Levels, so the Admin stands out from the volunteer. Top access: money, every record and
+# setting, scripts, the API. Staff: can see or change everyone (Access without OrgLeadersOnly
+# counts here, since it opens every person's record). Leader: OrgLeadersOnly, limited to their
+# own involvements. These are TouchPoint's own role names, the same at every church.
+TOP_ROLES = ["Admin", "Developer", "Finance", "FinanceAdmin", "FinanceDataEntry", "FinanceViewOnly",
+             "FinanceViewOnlyDetail", "ApiOnly", "ApiWrite", "McpAccess", "SpecialContentFull"]
+# ManageTransactions is registration payments, held by many registration staff, not giving
+STAFF_ROLES = ["Edit", "Delete", "ManageEmails", "ManageTransactions", "SpecialContentBasic", "UploadPeople",
+               "BackgroundCheck", "ManagePrivacy", "AppAdmin"]
+POWER_ROLES = TOP_ROLES + STAFF_ROLES
+LEVEL_ORDER = {"top": 0, "staff": 1, "leader": 2, "roles": 3, "member": 4}
+CONTENT_TYPES = {0: "HTML", 1: "Text", 4: "SQL script", 5: "Python script"}
+SPRAY_MIN = 5       # one address with wrong passwords on this many different real logins
+GUESS_MIN = 10      # one address trying this many usernames TouchPoint does not have
+HUNT_MIN = 3        # one address asking for reset links for this many different real logins
+BOMB_MIN = 5        # one address making Forgot password email this many addresses not in TouchPoint
+
+
+def login_level(roles):
+    rs = set(roles or [])
+    if rs & set(TOP_ROLES):
+        return "top"
+    if "OrgLeadersOnly" in rs:
+        return "leader"
+    if "Access" in rs or rs & set(STAFF_ROLES):
+        return "staff"
+    return "roles" if rs else "member"
+
+
+def _login(uid, pid, uname, name, roles):
+    return {"u": uid, "p": pid or 0, "l": uname, "n": name, "r": roles, "lv": login_level(roles),
+            "top": [x for x in roles if x in TOP_ROLES], "power": [x for x in roles if x in POWER_ROLES]}
+
+
+FINANCE_ROLES = ["Finance", "FinanceAdmin", "FinanceDataEntry", "FinanceViewOnly", "FinanceViewOnlyDetail"]
+PAY_WATCH = "TPxi_AccessAudit_PayWatch"
+# giving settings that send givers somewhere or change how giving works (tokens that rotate on their own are left out)
+PAY_SETTINGS = ["ExternalManageGivingUrl", "MobileGivingGiftUrl", "MobileGivingHistoryUrl", "MobileGivingRecurringUrl",
+                "UseTransnationalMerchantId", "UseMultipleTouchpointGateways", "RainforestEnabled", "EnableRainforestAdmin",
+                "NoCreditCardGiving", "RecurringGiving", "UseGivingPages", "ShowPushpay", "PushPayLimitImportToId",
+                "ViewOtherPaymentProcessors", "FraudScoreMaximumGiving", "BlockedEmailDomainsGiving", "MinContributionAmount"]
+_AMT_RX = re.compile(r"\(?-?\$[\d,]+\.\d\d\)?")
+_DATE_RX = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
+_ID_RX = re.compile(r"([^,()$]+?) \((\d+)\)")
+
+
+def _day(v):
+    """A date typed in the page, YYYY-MM-DD only."""
+    v = unicode(v or "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+        return None
+    try:
+        return datetime.datetime.strptime(v, "%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def _money(v):
+    try:
+        v = float(v or 0)
+    except Exception:
+        v = 0.0
+    return ("-" if v < 0 else "") + "${:,.2f}".format(abs(v))
+
+
+def _amt(s):
+    s = unicode(s or "")
+    try:
+        v = float(re.sub(r"[^\d.]", "", s) or 0)
+    except Exception:
+        v = 0.0
+    return -v if (s.startswith("(") or "-" in s) else v
+
+
+def _gift(s, funds):
+    """The parts of a ContributionLog before/after text: '$100.00, 12/13/2026, General Fund (1), Name (123)'."""
+    s = unicode(s or "")
+    g = {}
+    m = _AMT_RX.search(s)
+    if m:
+        g["amt"] = _amt(m.group(0))
+    m = _DATE_RX.search(s)
+    if m:
+        g["date"], g["year"] = m.group(0), int(m.group(3))
+    if "Not associated" in s:
+        g["pid"] = 0
+    for nm, i in _ID_RX.findall(s):
+        i, nm = int(i), nm.strip()
+        if funds.get(i) == nm:
+            g["fund"] = nm
+        elif "pid" not in g:
+            g["pid"], g["pname"] = i, nm
+    return g
+
+
+def _families(pids):
+    """PeopleId -> (FamilyId, name)."""
+    fam, ids = {}, sorted(set(int(p) for p in pids if p))
+    for i in range(0, len(ids), 1500):
+        for r in q.QuerySql("SELECT PeopleId, ISNULL(FamilyId, 0) AS F, ISNULL(Name2, '') AS Nm FROM dbo.People WITH (NOLOCK) WHERE PeopleId IN (%s)"
+                            % ",".join(str(x) for x in ids[i:i + 1500])):
+            fam[sval(r, "PeopleId", 0)] = (sval(r, "F", 0) or 0, sval(r, "Nm", ""))
+    return fam
+
+
+def pay_watch(now):
+    """Online giving settings: payment processor accounts and their details, funds, giving pages and
+    giving settings. TouchPoint neither dates nor logs changes to these, so each check keeps a
+    fingerprint and reports what differs from the last one. The fingerprint is a hash made in SQL:
+    no setting value ever leaves the database or lands in Special Content."""
+    cur = {}
+    for r in q.QuerySql("""
+            SELECT 'gw:' + CAST(d.GatewayAccountId AS varchar(12)) + ':' + ISNULL(d.GatewayDetailName, '') AS K,
+                   ISNULL(a.GatewayAccountName, '') + ': ' + ISNULL(d.GatewayDetailName, '') AS Nm,
+                   CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST(ISNULL(d.GatewayDetailValue, '') AS nvarchar(max))), 2) AS H
+            FROM dbo.GatewayDetails d WITH (NOLOCK) LEFT JOIN dbo.GatewayAccount a WITH (NOLOCK) ON a.GatewayAccountId = d.GatewayAccountId
+            UNION ALL
+            SELECT 'gwa:' + CAST(a.GatewayAccountId AS varchar(12)), ISNULL(a.GatewayAccountName, ''),
+                   CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST(CONCAT(a.GatewayAccountName, '|', a.GatewayId) AS nvarchar(max))), 2)
+            FROM dbo.GatewayAccount a WITH (NOLOCK)
+            UNION ALL
+            SELECT 'fundm:' + CAST(f.FundId AS varchar(12)), ISNULL(f.FundName, ''),
+                   CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST(ISNULL(f.MerchantId, '') AS nvarchar(max))), 2)
+            FROM dbo.ContributionFund f WITH (NOLOCK)
+            UNION ALL
+            SELECT 'fund:' + CAST(f.FundId AS varchar(12)), ISNULL(f.FundName, ''),
+                   CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST(CONCAT(f.FundName, '|', f.FundStatusId, '|', f.FundAccountCode, '|',
+                   f.NonTaxDeductible, '|', f.FundManagerRoleId) AS nvarchar(max))), 2)
+            FROM dbo.ContributionFund f WITH (NOLOCK)
+            UNION ALL
+            SELECT 'page:' + CAST(g.GivingPageId AS varchar(12)), ISNULL(g.PageName, ''),
+                   CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST(CONCAT(g.PageName, '|', g.PageUrl, '|', g.FundId, '|', g.Enabled, '|',
+                   g.DisabledRedirect, '|', g.OnlineNotifyPerson, '|', g.CampusId, '|', g.RequireLogin) AS nvarchar(max))), 2)
+            FROM dbo.GivingPages g WITH (NOLOCK)
+            UNION ALL
+            SELECT 'set:' + s.Id, s.Id, CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST(ISNULL(s.Setting, '') AS nvarchar(max))), 2)
+            FROM dbo.Setting s WITH (NOLOCK) WHERE s.Id IN (%s)""" % _in_sql(PAY_SETTINGS)):
+        k = unicode(sval(r, "K", "") or "").replace("|", "/").replace("\n", " ")
+        cur[k] = ((sval(r, "H", "") or "")[:16], unicode(sval(r, "Nm", "") or "").replace("|", "/").replace("\n", " ").replace("\r", " "))
+    try:
+        raw = model.TextContent(PAY_WATCH) or ""
+    except Exception:
+        raw = ""
+    since, checked, old, chg = "", "", {}, []
+    for ln in raw.split("\n"):
+        p = ln.rstrip("\r").split("|")
+        if p[0] == "v1" and len(p) >= 3:
+            since, checked = p[1], p[2]
+        elif p[0] == "k" and len(p) >= 4:
+            old[p[1]] = (p[2], "|".join(p[3:]))
+        elif p[0] == "c" and len(p) >= 6:
+            chg.append({"at": p[1], "prev": p[2], "kind": p[3], "k": p[4], "n": "|".join(p[5:])})
+    found = []
+    if old:
+        for k in sorted(cur):
+            if k not in old:
+                found.append(("added", k, cur[k][1]))
+            elif old[k][0] != cur[k][0]:
+                found.append(("changed", k, cur[k][1]))
+        for k in sorted(old):
+            if k not in cur:
+                found.append(("removed", k, old[k][1]))
+    if not old or found or checked[:13] != now[:13]:
+        chg = [{"at": now, "prev": checked or since, "kind": a, "k": k, "n": n} for a, k, n in found] + chg
+        lines = ["v1|%s|%s" % (since or now, now)]
+        lines += ["k|%s|%s|%s" % (k, cur[k][0], cur[k][1]) for k in sorted(cur)]
+        lines += ["c|%s|%s|%s|%s|%s" % (c["at"], c["prev"], c["kind"], c["k"], c["n"]) for c in chg[:200]]
+        try:
+            model.WriteContentText(PAY_WATCH, "\n".join(lines), "")
+        except Exception:
+            pass
+    for c in chg:
+        k = c["k"]
+        what = ("payment processor" if k.startswith("gw") else "fund's merchant account" if k.startswith("fundm:")
+                else "fund" if k.startswith("fund:") else "giving page" if k.startswith("page:") else "giving setting")
+        red = (k.startswith("gwa:") or k.startswith("fundm:") or k.startswith("page:")
+               or (k.startswith("gw:") and "token" not in c["n"].lower()) or (k.startswith("set:") and k.endswith("Url")))
+        if k.startswith("fundm:") and c["kind"] != "changed":
+            red = False         # a fund added or removed shows once as a fund; its merchant line is noise
+        c["what"], c["red"] = what, red
+    chg = [c for c in chg if not (c["k"].startswith("fundm:") and c["kind"] != "changed")]
+    return {"since": since or now, "first": not old, "items": len(cur), "changes": chg[:200]}
+
+
+def audit_money(W, E, staff, home, bad, known):
+    """Registration payments and giving: what people with ManageTransactions or Edit, and with the
+    finance roles, did, and the patterns worth a second look. What TouchPoint records:
+      Transaction "Adjustment (pid)", "AdjustFee (pid)", "Initial Tran (pid)"  payments and fee changes
+                  entered by hand in an involvement or by a script; pid = who entered it
+      Transaction IsRefund / IsVoid + ActivityLog "CreditVoid for <id>"     refunds and voids, who, from where
+      ContributionLog Edit / Split / Delete / recurring changes             giving changes, by username, before and after
+      Contribution.CreatedBy                                                who typed a gift in
+      ActivityLog "Contribution Statement for", "Downloading RDC file", "APIContribution ..."   giving taken out
+    """
+    flags = []
+    def flag(sev, t, d, w, at=""):
+        flags.append({"sev": sev, "t": t, "d": d, "w": w, "at": at})
+    by_pid, by_uname = {}, {}
+    for x in staff.values():
+        by_uname[x["l"].lower()] = x
+        if x["p"] and (x["p"] not in by_pid or LEVEL_ORDER[x["lv"]] < LEVEL_ORDER[by_pid[x["p"]]["lv"]]):
+            by_pid[x["p"]] = x
+    def holder(x, pid, name):
+        if x:
+            rs = set(x["r"])
+            b = dict((k, x[k]) for k in ("u", "p", "l", "n", "lv", "top"))
+            b.update({"tran": "ManageTransactions" in rs, "edit": "Edit" in rs, "fin": bool(rs & set(FINANCE_ROLES))})
+            return b
+        return {"p": pid or 0, "n": name or "a script or the system", "lv": "member"}
+    def same_family(a, b, fam):
+        return bool(a and b and (a == b or (fam.get(a, (0,))[0] and fam.get(a, (0,))[0] == fam.get(b, (-1,))[0])))
+
+    # --- registration money entered by hand
+    act = "TRY_CAST(REPLACE(RIGHT(t.TransactionId, CHARINDEX('(', REVERSE(t.TransactionId)) - 1), ')', '') AS int)"
+    def hw(w, e):
+        return ("t.TransactionDate >= %s AND t.TransactionDate < %s AND ISNULL(t.TransactionGateway, '') = '' "
+                "AND ISNULL(t.IsRefund, 0) = 0 AND ISNULL(t.IsVoid, 0) = 0 AND ISNULL(t.amt, 0) <> 0 "
+                "AND t.TransactionId LIKE '%% ([0-9]%%)'") % (w, e)
+    prior = {}
+    for r in q.QuerySql("SELECT " + act + " AS A, COUNT(*) AS N FROM dbo.[Transaction] t WITH (NOLOCK) WHERE "
+                        + hw("DATEADD(day, -90, %s)" % W, W) + " GROUP BY " + act):
+        prior[sval(r, "A", 0) or 0] = sval(r, "N", 0) or 0
+    # payments a script recorded (Square and other payment syncs): the money did move, through that service
+    by_script = set()
+    for r in q.QuerySql("""SELECT a.Activity FROM dbo.ActivityLog a WITH (NOLOCK)
+                           WHERE a.ActivityDate >= %(w)s AND a.ActivityDate < DATEADD(day, 1, %(e)s)
+                             AND a.Activity LIKE 'Transaction added via Python API transactionId=%%'""" % {"w": W, "e": E}):
+        m = re.search(r"transactionId=(\d+)", unicode(sval(r, "Activity", "") or ""))
+        if m:
+            by_script.add(int(m.group(1)))
+    hand = []
+    for r in q.QuerySql(
+            "SELECT TOP 5000 t.Id, CONVERT(varchar(19), t.TransactionDate, 120) AS D, t.amt AS Amt, CAST(ISNULL(t.AdjustFee, 0) AS int) AS AF, "
+            + act + " AS A, ISNULL(o.OrganizationName, '') AS Org, ISNULL(t.Message, '') AS Msg, tp.PeopleId AS Who, "
+            "ISNULL(wp.Name2, ISNULL(t.Name, '')) AS WhoName "
+            "FROM dbo.[Transaction] t WITH (NOLOCK) "
+            "LEFT JOIN dbo.Organizations o WITH (NOLOCK) ON o.OrganizationId = t.OrgId "
+            "OUTER APPLY (SELECT TOP 1 x.PeopleId FROM dbo.TransactionPeople x WITH (NOLOCK) WHERE x.Id = ISNULL(t.OriginalId, t.Id)) tp "
+            "LEFT JOIN dbo.People wp WITH (NOLOCK) ON wp.PeopleId = tp.PeopleId "
+            "WHERE " + hw(W, E) + " ORDER BY t.TransactionDate DESC"):
+        amt = float(sval(r, "Amt", 0) or 0)
+        kind = ("waived" if amt > 0 else "charged") if sval(r, "AF", 0) == 1 else ("paid" if amt > 0 else "charged")
+        hand.append({"at": sval(r, "D", ""), "amt": amt, "kind": kind, "a": sval(r, "A", 0) or 0, "org": sval(r, "Org", ""),
+                     "msg": sval(r, "Msg", ""), "who": sval(r, "Who", 0) or 0, "whoName": sval(r, "WhoName", ""),
+                     "script": (sval(r, "Id", 0) or 0) in by_script})
+    refunds = []
+    for r in q.QuerySql("""
+            SELECT TOP 500 CONVERT(varchar(19), r.TransactionDate, 120) AS D, r.amt AS Amt, CAST(ISNULL(r.IsVoid, 0) AS int) AS V,
+                   ISNULL(o.Description, '') AS Descr, ISNULL(o.Name, '') AS Payer, ISNULL(o.LoginPeopleId, tp.PeopleId) AS PayerId,
+                   CASE WHEN ISNULL(o.Donate, 0) > 0 AND ISNULL(o.Regfees, 0) = 0 THEN 1 ELSE 0 END AS Gift,
+                   a.UserId AS ByUid, ISNULL(a.ClientIp, '') AS Ip, au.PeopleId AS ByPid
+            FROM dbo.[Transaction] r WITH (NOLOCK)
+            JOIN dbo.[Transaction] o WITH (NOLOCK) ON o.Id = r.PredecessorId
+            OUTER APPLY (SELECT TOP 1 x.PeopleId FROM dbo.TransactionPeople x WITH (NOLOCK) WHERE x.Id = o.Id) tp
+            OUTER APPLY (SELECT TOP 1 x.UserId, x.ClientIp FROM dbo.ActivityLog x WITH (NOLOCK)
+                         WHERE x.ActivityDate BETWEEN DATEADD(day, -1, r.TransactionDate) AND DATEADD(day, 1, r.TransactionDate)
+                           AND x.Activity = 'CreditVoid for ' + o.TransactionId
+                         ORDER BY ABS(DATEDIFF(second, x.ActivityDate, r.TransactionDate))) a
+            LEFT JOIN dbo.Users au WITH (NOLOCK) ON au.UserId = a.UserId
+            WHERE (r.IsRefund = 1 OR r.IsVoid = 1) AND r.TransactionDate >= %(w)s AND r.TransactionDate < %(e)s
+            ORDER BY r.TransactionDate DESC""" % {"w": W, "e": E}):
+        refunds.append({"at": sval(r, "D", ""), "amt": float(sval(r, "Amt", 0) or 0), "void": sval(r, "V", 0) == 1,
+                        "what": sval(r, "Descr", ""), "payer": sval(r, "Payer", ""), "payerId": sval(r, "PayerId", 0) or 0,
+                        "gift": sval(r, "Gift", 0) == 1, "uid": sval(r, "ByUid", 0) or 0, "ip": sval(r, "Ip", "") or "",
+                        "a": sval(r, "ByPid", 0) or 0})
+    before_ref = set()
+    for r in q.QuerySql("""SELECT DISTINCT a.UserId FROM dbo.ActivityLog a WITH (NOLOCK)
+                           WHERE a.ActivityDate >= DATEADD(day, -90, %(w)s) AND a.ActivityDate < %(w)s AND a.Activity LIKE 'CreditVoid for %%'""" % {"w": W}):
+        before_ref.add(sval(r, "UserId", 0))
+    fam = _families([x["a"] for x in hand] + [x["who"] for x in hand] + [x["a"] for x in refunds] + [x["payerId"] for x in refunds])
+    reg = {}
+    def regrow(a):
+        x = by_pid.get(a)
+        return reg.setdefault(a, {"by": holder(x, a, fam.get(a, (0, ""))[1]), "paid": [0, 0.0], "waived": [0, 0.0],
+                                  "charged": [0, 0.0], "refunds": [0, 0.0], "script": 0, "first": a not in prior})
+    largest = []
+    for x in hand:
+        e = regrow(x["a"])
+        e[x["kind"]][0] += 1
+        e[x["kind"]][1] += abs(x["amt"])
+        if x["script"]:
+            e["script"] += 1
+        if x["kind"] in ("paid", "waived") and not x["script"]:
+            largest.append(x)
+            if same_family(x["a"], x["who"], fam):
+                byn = e["by"].get("n") or e["by"].get("l")
+                flag("red", "%s %s for %s" % (byn, "entered a payment by hand" if x["kind"] == "paid" else "lowered a fee",
+                                              "themselves" if x["a"] == x["who"] else "their own family"),
+                     "%s on %s for %s, {at}.%s" % (_money(abs(x["amt"])), x["org"], x["whoName"], (" Note: " + x["msg"]) if x["msg"] else ""),
+                     "Ask someone else in the office to confirm the money was received, or the fee cut was approved.", x["at"])
+    for x in refunds:
+        if x["a"]:
+            e = regrow(x["a"])
+            e["refunds"][0] += 1
+            e["refunds"][1] += abs(x["amt"])
+        x["own"] = same_family(x["a"], x["payerId"], fam)
+        x["bad"] = x["ip"] in bad
+        x["first"] = bool(x["uid"]) and x["uid"] not in before_ref
+        x["by"] = holder(by_pid.get(x["a"]), x["a"], fam.get(x["a"], (0, ""))[1]) if x["a"] else None
+        byn = x["by"] and (x["by"].get("n") or x["by"].get("l")) or "Someone"
+        if x["own"]:
+            flag("red", "%s refunded their own family's payment" % byn,
+                 "%s %s for %s (%s), {at}." % (_money(abs(x["amt"])), "voided" if x["void"] else "refunded", x["what"], x["payer"]),
+                 "Refunds go back to the original card, but confirm with someone else that it was approved.", x["at"])
+        if x["bad"]:
+            flag("red", "Refund made from an attacking address",
+                 "%s by %s from %s, {at}." % (_money(abs(x["amt"])), byn, x["ip"]),
+                 "Treat that login as taken (Sign-in reset tab) and check the refund with your processor.", x["at"])
+        x["amt"] = _money(abs(x["amt"]))
+    for a, e in reg.items():
+        byn = e["by"].get("n") or e["by"].get("l")
+        if e["waived"][0] and e["first"]:
+            flag("amber", "%s lowered fees for the first time in 90 days" % byn,
+                 "%d fee cuts totaling %s." % (e["waived"][0], _money(e["waived"][1])),
+                 "Usually a new job duty. Confirm it was expected.")
+        firsts = [x for x in refunds if x["a"] == a and x["first"]]
+        if firsts:
+            flag("amber", "%s made refunds for the first time in 90 days" % byn,
+                 "%d refunds or voids, the first {at}." % len([x for x in refunds if x["a"] == a]),
+                 "Usually a new job duty. Confirm it was expected.", firsts[-1]["at"])
+        for k in ("paid", "waived", "charged", "refunds"):
+            e[k] = [e[k][0], _money(e[k][1])]
+    largest.sort(key=lambda z: -abs(z["amt"]))
+    for x in largest:
+        x["by"] = reg[x["a"]]["by"]
+        x["own"] = same_family(x["a"], x["who"], fam)
+        x["amt"] = _money(abs(x["amt"]))
+
+    # --- giving: the contribution log
+    funds = {}
+    for r in q.QuerySql("SELECT FundId, ISNULL(FundName, '') AS Nm FROM dbo.ContributionFund WITH (NOLOCK)"):
+        funds[sval(r, "FundId", 0)] = sval(r, "Nm", "")
+    gprior = {}
+    for r in q.QuerySql("""SELECT LOWER(ISNULL(l.[User], '')) AS U, COUNT(*) AS N FROM dbo.ContributionLog l WITH (NOLOCK)
+                           WHERE l.CreatedDate >= DATEADD(day, -90, %(w)s) AND l.CreatedDate < %(w)s GROUP BY LOWER(ISNULL(l.[User], ''))""" % {"w": W}):
+        gprior[sval(r, "U", "")] = sval(r, "N", 0) or 0
+    for r in q.QuerySql("""SELECT LOWER(u.Username) AS U, COUNT(*) AS N FROM dbo.Contribution c WITH (NOLOCK)
+                           JOIN dbo.Users u WITH (NOLOCK) ON u.UserId = c.CreatedBy
+                           WHERE c.CreatedDate >= DATEADD(day, -90, %(w)s) AND c.CreatedDate < %(w)s GROUP BY LOWER(u.Username)""" % {"w": W}):
+        gprior[sval(r, "U", "")] = gprior.get(sval(r, "U", ""), 0) + (sval(r, "N", 0) or 0)
+    glog = []
+    for r in q.QuerySql("""
+            SELECT TOP 5000 CONVERT(varchar(19), l.CreatedDate, 120) AS D, ISNULL(l.Action, '') AS Act, l.PeopleId,
+                   ISNULL(l.Before, '') AS B, ISNULL(l.After, '') AS A, ISNULL(l.[User], '') AS U, l.TranId,
+                   CONVERT(varchar(19), c.ContributionDate, 120) AS CD
+            FROM dbo.ContributionLog l WITH (NOLOCK) LEFT JOIN dbo.Contribution c WITH (NOLOCK) ON c.ContributionId = l.ContributionId
+            WHERE l.CreatedDate >= %(w)s AND l.CreatedDate < %(e)s ORDER BY l.CreatedDate DESC""" % {"w": W, "e": E}):
+        glog.append({"at": sval(r, "D", ""), "act": sval(r, "Act", ""), "pid": sval(r, "PeopleId", 0) or 0,
+                     "b": _gift(sval(r, "B", ""), funds), "a": _gift(sval(r, "A", ""), funds), "u": sval(r, "U", ""),
+                     "online": bool(sval(r, "TranId", 0)), "cd": sval(r, "CD", "") or ""})
+    pids = [x["pid"] for x in glog] + [x["b"].get("pid") for x in glog] + [x["a"].get("pid") for x in glog]
+    pids += [by_uname[x["u"].lower()]["p"] for x in glog if x["u"].lower() in by_uname]
+    gfam = _families(pids)
+    giving, notes = {}, []
+    def grow(u):
+        x = by_uname.get(u.lower())
+        return giving.setdefault(u.lower(), {"by": holder(x, x and x["p"], u), "entered": [0, 0.0], "own": [0, 0.0], "edits": 0,
+                                             "moved": 0, "years": 0, "splits": 0, "deletes": 0, "online": 0, "recurring": 0,
+                                             "first": u.lower() not in gprior})
+    def pname(i):
+        return gfam.get(i, (0, ""))[1] or ("person %s" % i)
+    for x in glog:
+        if not x["u"]:
+            continue        # changes with no user: the processor or a giver online
+        e = grow(x["u"])
+        me = e["by"].get("p") or 0
+        byn = e["by"].get("n") or e["by"].get("l")
+        act, b, a = x["act"], x["b"], x["a"]
+        if act in ("Edit", "Edit Pledge"):
+            e["edits"] += 1
+            if "pid" in a and a.get("pid") != b.get("pid"):
+                if a["pid"] and same_family(me, a["pid"], gfam):
+                    flag("red", "%s credited a gift to %s" % (byn, "themselves" if a["pid"] == me else "their own family"),
+                         "A gift moved from %s to %s, {at}." % (pname(b["pid"]) if b.get("pid") else "no one", pname(a["pid"])),
+                         "Ask someone else in finance to check the gift belongs to them. It changes their giving statement.", x["at"])
+                    notes.append(dict(x, kind="credited to own family", by=e["by"]))
+                elif b.get("pid") and a["pid"] and not same_family(b["pid"], a["pid"], gfam):
+                    e["moved"] += 1         # between spouses or within a family is routine; another family is not
+                    notes.append(dict(x, kind="moved to another family", by=e["by"]))
+            if b.get("year") and a.get("year") and b["year"] != a["year"]:
+                e["years"] += 1
+                notes.append(dict(x, kind="moved into %s" % a["year"], by=e["by"]))
+                if same_family(me, x["pid"], gfam):
+                    flag("red", "%s moved their own family's gift into %s" % (byn, a["year"]),
+                         "%s to %s, {at}. It changes which year's statement it is on." % (b.get("date", ""), a.get("date", "")),
+                         "Ask someone else in finance to check it.", x["at"])
+            if "amt" in a and "amt" in b and a["amt"] != b["amt"]:
+                if same_family(me, x["pid"], gfam):
+                    flag("red", "%s changed the amount of their own family's gift" % byn,
+                         "%s to %s, {at}." % (_money(b["amt"]), _money(a["amt"])), "Ask someone else in finance to check it.", x["at"])
+                    notes.append(dict(x, kind="own family's amount changed", by=e["by"]))
+                elif x["cd"] and x["cd"][:10] < (datetime.datetime.strptime(x["at"][:10], "%Y-%m-%d") - datetime.timedelta(days=30)).strftime("%Y-%m-%d"):
+                    notes.append(dict(x, kind="amount changed on an old gift", by=e["by"]))
+        elif act == "Split":
+            e["splits"] += 1
+        elif act in ("Delete", "Delete Pledge"):
+            e["deletes"] += 1
+            if x["online"]:
+                e["online"] += 1
+            if same_family(me, b.get("pid") or x["pid"], gfam):
+                flag("red", "%s deleted their own family's gift" % byn, "%s %s, {at}." % (b.get("date", ""), _money(b.get("amt", 0))),
+                     "Ask someone else in finance to check it.", x["at"])
+            notes.append(dict(x, kind="deleted" + (" (online gift)" if x["online"] else ""), by=e["by"]))
+        elif "Recurring" in act or act == "Update Payment Method":
+            if me and x["pid"] and x["pid"] != me and not same_family(me, x["pid"], gfam):
+                e["recurring"] += 1
+                notes.append(dict(x, kind=act.lower() + " for someone else", by=e["by"]))
+                if act == "Update Payment Method":
+                    flag("red", "%s changed the payment method on %s's recurring gift" % (byn, pname(x["pid"])),
+                         "{at}.", "Confirm with the giver that they asked for it.", x["at"])
+    for u, e in giving.items():
+        byn = e["by"].get("n") or e["by"].get("l")
+        if e["moved"]:
+            flag("amber", "%s moved %d %s to a different family" % (byn, e["moved"], "gift" if e["moved"] == 1 else "gifts"),
+                 "Usually fixing who a gift belongs to. Each one changes two families' giving statements.", "See Giving below for each one.")
+        if e["years"]:
+            flag("amber", "%s moved %d %s into a different year" % (byn, e["years"], "gift" if e["years"] == 1 else "gifts"),
+                 "That changes which year's giving statement a gift is on.", "See Giving below for each one.")
+        if e["online"]:
+            flag("amber", "%s deleted %d online %s" % (byn, e["online"], "gift" if e["online"] == 1 else "gifts"),
+                 "The money came through the card processor; deleting the record takes it off statements and reports.",
+                 "Check each one was a duplicate or a test.")
+        elif e["deletes"] >= 5:
+            flag("amber", "%s deleted %d gifts" % (byn, e["deletes"]), "In this period.", "Check they were duplicates or mistakes.")
+        if e["recurring"]:
+            flag("amber", "%s changed %d %s recurring giving" % (byn, e["recurring"], "person's" if e["recurring"] == 1 else "people's"),
+                 "Edits to someone else's recurring gift.", "Confirm the givers asked for it.")
+    # gifts typed in, and the ones for the typist's own family
+    for r in q.QuerySql("""
+            SELECT LOWER(u.Username) AS U, COUNT(*) AS N, SUM(c.ContributionAmount) AS Amt,
+                   SUM(CASE WHEN a.FamilyId = g.FamilyId THEN 1 ELSE 0 END) AS OwnN,
+                   SUM(CASE WHEN a.FamilyId = g.FamilyId THEN c.ContributionAmount ELSE 0 END) AS OwnAmt
+            FROM dbo.Contribution c WITH (NOLOCK)
+            JOIN dbo.Users u WITH (NOLOCK) ON u.UserId = c.CreatedBy
+            LEFT JOIN dbo.People a WITH (NOLOCK) ON a.PeopleId = u.PeopleId
+            LEFT JOIN dbo.People g WITH (NOLOCK) ON g.PeopleId = c.PeopleId
+            WHERE c.CreatedDate >= %(w)s AND c.CreatedDate < %(e)s AND c.ContributionTypeId <> 8
+              AND EXISTS (SELECT 1 FROM dbo.UserRole ur WITH (NOLOCK) WHERE ur.UserId = u.UserId)
+            GROUP BY LOWER(u.Username)""" % {"w": W, "e": E}):
+        u = sval(r, "U", "")
+        if u not in by_uname:
+            continue
+        e = grow(u)
+        e["entered"] = [sval(r, "N", 0) or 0, float(sval(r, "Amt", 0) or 0)]
+        e["own"] = [sval(r, "OwnN", 0) or 0, float(sval(r, "OwnAmt", 0) or 0)]
+        if e["own"][0]:
+            flag("amber", "%s entered gifts for their own family" % (e["by"].get("n") or e["by"].get("l")),
+                 "%d %s totaling %s." % (e["own"][0], "gift" if e["own"][0] == 1 else "gifts", _money(e["own"][1])),
+                 "Common when the bookkeeper's family gives by check. Good practice is for someone else to enter those.")
+    for e in giving.values():
+        e["entered"] = [e["entered"][0], _money(e["entered"][1])]
+        e["own"] = [e["own"][0], _money(e["own"][1])]
+    for x in notes:
+        x["b"] = dict(x["b"], amt=_money(x["b"]["amt"]) if "amt" in x["b"] else "")
+        x["a"] = dict(x["a"], amt=_money(x["a"]["amt"]) if "amt" in x["a"] else "")
+        x["who"] = pname(x["pid"]) if x["pid"] else ""
+    # giving taken out of TouchPoint: statements, deposit files, the giving API
+    pulled, pprior = [], set()
+    for r in q.QuerySql("""
+            SELECT DISTINCT a.UserId, CASE WHEN a.Activity LIKE 'Contribution Statement for%%' THEN 'statements'
+                   WHEN a.Activity LIKE 'Downloading RDC%%' THEN 'deposit files' ELSE 'giving API' END AS K
+            FROM dbo.ActivityLog a WITH (NOLOCK)
+            WHERE a.ActivityDate >= DATEADD(day, -90, %(w)s) AND a.ActivityDate < %(w)s
+              AND (a.Activity LIKE 'Contribution Statement for%%' OR a.Activity LIKE 'Downloading RDC file%%' OR a.Activity LIKE 'APIContribution%%')""" % {"w": W}):
+        pprior.add((sval(r, "UserId", 0), sval(r, "K", "")))
+    for r in q.QuerySql("""
+            SELECT a.UserId, CASE WHEN a.Activity LIKE 'Contribution Statement for%%' THEN 'statements'
+                   WHEN a.Activity LIKE 'Downloading RDC%%' THEN 'deposit files' ELSE 'giving API' END AS K,
+                   ISNULL(a.ClientIp, '') AS Ip, COUNT(*) AS N, CONVERT(varchar(19), MAX(a.ActivityDate), 120) AS Last
+            FROM dbo.ActivityLog a WITH (NOLOCK)
+            WHERE a.ActivityDate >= %(w)s AND a.ActivityDate < %(e)s
+              AND (a.Activity LIKE 'Contribution Statement for%%' OR a.Activity LIKE 'Downloading RDC file%%' OR a.Activity LIKE 'APIContribution%%')
+            GROUP BY a.UserId, CASE WHEN a.Activity LIKE 'Contribution Statement for%%' THEN 'statements'
+                   WHEN a.Activity LIKE 'Downloading RDC%%' THEN 'deposit files' ELSE 'giving API' END, ISNULL(a.ClientIp, '')
+            ORDER BY MAX(a.ActivityDate) DESC""" % {"w": W, "e": E}):
+        uid, k, ip = sval(r, "UserId", 0) or 0, sval(r, "K", ""), sval(r, "Ip", "") or ""
+        x = staff.get(uid)
+        p = {"by": holder(x, x and x["p"], "login %s" % uid if uid else "nobody recorded"), "k": k, "ip": ip,
+             "n": sval(r, "N", 0) or 0, "last": sval(r, "Last", "") or "", "bad": ip in bad,
+             "first": (uid, k) not in pprior, "home": home.get(ip, 0)}
+        pulled.append(p)
+        byn = p["by"].get("n") or p["by"].get("l")
+        if p["bad"]:
+            flag("red", "Giving %s taken out from an attacking address" % k, "%d by %s from %s, last {at}." % (p["n"], byn, ip),
+                 "Treat that login as taken (Sign-in reset tab).", p["last"])
+        elif p["first"] and not home.get(ip):
+            flag("amber", "%s took out giving %s for the first time in 90 days" % (byn, k),
+                 "%d from %s, last {at}." % (p["n"], ip or "an unrecorded address"), "Confirm it was expected.", p["last"])
+    reg_rows = sorted(reg.values(), key=lambda z: -(z["paid"][0] + z["waived"][0] + z["charged"][0] + z["refunds"][0]))
+    giv_rows = sorted(giving.values(), key=lambda z: -(z["entered"][0] + z["edits"] + z["splits"] + z["deletes"] + z["recurring"]))
+    return {"flags": flags, "reg": reg_rows[:100], "refunds": refunds[:300], "largest": largest[:15],
+            "giving": giv_rows[:100], "notes": notes[:300], "pulled": pulled[:200]}
+
+
+def audit_changes(days, start=None, end=None):
+    """Recent changes and warning signs, for the last `days` days.
+
+    Everything here is something TouchPoint already records:
+      Users.CreationDate                          new logins
+      ActivityLog "New User for: <name>"          who made a login, from which IP
+      ActivityLog "Add/Remove Roles x to user y"  role changes, who, from which IP
+      UserTokens.CreatedDate / CreatedBy          new access tokens
+      Content.DateCreated / CreatedBy             new scripts (edits are not dated)
+      ActivityLog "User x logged in", "API: ..."  sign-ins and API use, with the IP
+      ActivityLog "failed password #n by x",      a wrong password on a real login (web, app);
+                  "Mobile: Failed password by x"  TouchPoint only writes these when the login exists
+      ActivityLog "Mobile: Attempt to login by unknown user x", "Invalid log in NoUserFound"
+                                                  a username TouchPoint does not have (web has no name)
+      ActivityLog "ForgotPassword ('x', path)"    Forgot password; path says what TouchPoint did
+      ChangeLog + ChangeDetails EmailAddress      email changes (the takeover path)
+      EmailQueue / EmailQueueTo                   large email sends
+    """
+    # the window: last 7, 30 or 90 days, or two dates (both days included, up to a year).
+    # W is the start, E the end; "first time" checks look at the 90 days before W.
+    rng = None
+    if start and end:
+        if end < start:
+            start, end = end, start
+        if (end - start).days > 366:
+            start = end - datetime.timedelta(days=366)
+        W = "CAST('%s' AS datetime)" % start.strftime("%Y%m%d")
+        E = "CAST('%s' AS datetime)" % (end + datetime.timedelta(days=1)).strftime("%Y%m%d")
+        days = (end - start).days + 1
+        rng = {"from": start.strftime("%Y-%m-%d"), "to": end.strftime("%Y-%m-%d")}
+    else:
+        days = days if days in (7, 30, 90) else 7
+        W = "DATEADD(day, -%d, GETDATE())" % days
+        E = "DATEADD(day, 1, GETDATE())"
+    out = {"ok": True, "days": days, "range": rng, "top": TOP_ROLES, "staffRoles": STAFF_ROLES,
+           "min": {"spray": SPRAY_MIN, "guess": GUESS_MIN, "hunt": HUNT_MIN, "bomb": BOMB_MIN}}
+    P = _in_sql(POWER_ROLES)
+    for r in q.QuerySql("SELECT CONVERT(varchar(19), GETDATE(), 120) AS N"):
+        out["now"] = sval(r, "N", "")
+    # every login holding a role, to match the usernames and emails typed in the log against;
+    # TouchPoint matches Forgot password and sign-in the same way (username, email, second email)
+    staff, by_user, by_email = {}, {}, {}
+    for r in q.QuerySql("""
+            SELECT u.UserId, u.PeopleId, u.Username, ISNULL(p.Name2, u.Username) AS Nm,
+                   LOWER(ISNULL(p.EmailAddress, '')) AS Em, LOWER(ISNULL(p.EmailAddress2, '')) AS Em2, %s AS Roles
+            FROM dbo.Users u WITH (NOLOCK) LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId
+            WHERE EXISTS (SELECT 1 FROM dbo.UserRole ur WITH (NOLOCK) WHERE ur.UserId = u.UserId)""" % ROLES_OF):
+        x = _login(sval(r, "UserId", 0), sval(r, "PeopleId", 0), sval(r, "Username", ""), sval(r, "Nm", ""),
+                   _role_list(sval(r, "Roles", "")))
+        staff[x["u"]] = x
+        by_user[x["l"].lower()] = x
+        for e in (sval(r, "Em", ""), sval(r, "Em2", "")):
+            if e:
+                # an email on several logins: keep the most powerful one
+                if e not in by_email or LEVEL_ORDER[x["lv"]] < LEVEL_ORDER[by_email[e]["lv"]]:
+                    by_email[e] = x
+    def who(target):
+        t = unicode(target or "").strip().lower()
+        return by_user.get(t) or by_email.get(t)
+    def brief(x):
+        return dict((k, x[k]) for k in ("u", "p", "l", "n", "lv", "top", "power")) if x else None
+    actors = {}
+    def actor(uid):
+        uid = uid or 0
+        if uid and uid not in actors:
+            actors[uid] = None
+            for r in q.QuerySql("""SELECT u.UserId, u.PeopleId, u.Username, ISNULL(p.Name2, u.Username) AS Nm FROM dbo.Users u WITH (NOLOCK)
+                                   LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId WHERE u.UserId = %d""" % int(uid)):
+                actors[uid] = {"l": sval(r, "Username", ""), "n": sval(r, "Nm", ""), "p": sval(r, "PeopleId", 0) or 0}
+        return actors.get(uid)
+
+    # addresses that 3 or more different people with roles sign in from: the church's buildings and
+    # Wi-Fi (or a shared service like iCloud Private Relay). People, not logins: one person can hold
+    # several logins. A church office helping people reset passwords should not look like an attack.
+    home = {}
+    for r in q.QuerySql("""
+            SELECT a.ClientIp, COUNT(DISTINCT u.PeopleId) AS N FROM dbo.ActivityLog a WITH (NOLOCK)
+            JOIN dbo.Users u WITH (NOLOCK) ON u.UserId = a.UserId
+            WHERE a.ActivityDate >= DATEADD(day, -90, %s) AND a.Activity LIKE 'User %% logged in' AND ISNULL(a.ClientIp, '') <> ''
+              AND a.UserId IN (SELECT ur.UserId FROM dbo.UserRole ur WITH (NOLOCK))
+            GROUP BY a.ClientIp HAVING COUNT(DISTINCT u.PeopleId) >= 3""" % W):
+        home[sval(r, "ClientIp", "")] = sval(r, "N", 0) or 0
+    out["home"] = home
+    # the addresses each powerful login used in the 90 days before the window
+    pw_users = "SELECT ur.UserId FROM dbo.UserRole ur WITH (NOLOCK) JOIN dbo.Roles rr WITH (NOLOCK) ON rr.RoleId = ur.RoleId WHERE rr.RoleName IN (%s)" % P
+    known = {}
+    for r in q.QuerySql("""
+            SELECT DISTINCT a.UserId, a.ClientIp FROM dbo.ActivityLog a WITH (NOLOCK)
+            WHERE a.ActivityDate >= DATEADD(day, -90, %(w)s) AND a.ActivityDate < %(w)s AND a.UserId IN (%(pu)s)
+              AND (a.Activity LIKE 'User %% logged in' OR a.Activity LIKE 'API:%%') AND ISNULL(a.ClientIp, '') <> ''""" % {"w": W, "pu": pw_users}):
+        known.setdefault(sval(r, "UserId", 0), {})[sval(r, "ClientIp", "")] = 1
+
+    # --- new logins, with who made each one and from where
+    nl = []
+    for r in q.QuerySql("""
+            WITH nu AS (SELECT a.PeopleId, a.UserId, a.ClientIp, a.ActivityDate FROM dbo.ActivityLog a WITH (NOLOCK)
+                        WHERE a.ActivityDate >= DATEADD(day, -1, %(w)s) AND a.Activity LIKE 'New User for:%%')
+            SELECT TOP 500 u.UserId, u.PeopleId, u.Username, ISNULL(p.Name2, u.Username) AS Nm,
+                   CONVERT(varchar(19), u.CreationDate, 120) AS Created, CONVERT(varchar(19), p.CreatedDate, 120) AS PersonCreated,
+                   CONVERT(varchar(19), %(seen)s, 120) AS Seen, %(roles)s AS Roles,
+                   (SELECT TOP 1 nu.UserId FROM nu WHERE nu.PeopleId = u.PeopleId
+                      AND nu.ActivityDate BETWEEN DATEADD(minute, -30, u.CreationDate) AND DATEADD(minute, 30, u.CreationDate)
+                      ORDER BY ABS(DATEDIFF(second, nu.ActivityDate, u.CreationDate))) AS ByUid,
+                   (SELECT TOP 1 nu.ClientIp FROM nu WHERE nu.PeopleId = u.PeopleId
+                      AND nu.ActivityDate BETWEEN DATEADD(minute, -30, u.CreationDate) AND DATEADD(minute, 30, u.CreationDate)
+                      ORDER BY ABS(DATEDIFF(second, nu.ActivityDate, u.CreationDate))) AS ByIp
+            FROM dbo.Users u WITH (NOLOCK) LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId
+            WHERE u.CreationDate >= %(w)s AND u.CreationDate < %(e)s ORDER BY u.CreationDate DESC""" % {"w": W, "e": E, "seen": SEEN, "roles": ROLES_OF}):
+        x = _login(sval(r, "UserId", 0), sval(r, "PeopleId", 0), sval(r, "Username", ""), sval(r, "Nm", ""),
+                   _role_list(sval(r, "Roles", "")))
+        x.update({"at": sval(r, "Created", "") or "", "personAt": sval(r, "PersonCreated", "") or "",
+                  "seen": sval(r, "Seen", "") or "", "by": actor(sval(r, "ByUid", 0)), "ip": sval(r, "ByIp", "") or ""})
+        nl.append(x)
+    out["logins"] = nl
+
+    # --- role changes; and which of the people making them had not before
+    rc, rx = [], re.compile(r"^(Add|Remove) Roles (.+) (?:to|from) user (.+)$")
+    for r in q.QuerySql("""
+            SELECT TOP 1000 CONVERT(varchar(19), a.ActivityDate, 120) AS D, a.UserId, a.PeopleId, a.ClientIp, a.Activity
+            FROM dbo.ActivityLog a WITH (NOLOCK)
+            WHERE a.ActivityDate >= %s AND a.ActivityDate < %s AND (a.Activity LIKE 'Add Roles %%' OR a.Activity LIKE 'Remove Roles %%')
+            ORDER BY a.ActivityDate DESC""" % (W, E)):
+        m = rx.match(unicode(sval(r, "Activity", "") or ""))
+        if not m:
+            continue
+        roles = [x.strip() for x in m.group(2).split(",") if x.strip()]
+        rc.append({"at": sval(r, "D", ""), "add": m.group(1) == "Add", "roles": roles,
+                   "top": [x for x in roles if x in TOP_ROLES], "power": [x for x in roles if x in POWER_ROLES],
+                   "target": m.group(3).strip(), "pid": sval(r, "PeopleId", 0) or 0, "byu": sval(r, "UserId", 0) or 0,
+                   "by": actor(sval(r, "UserId", 0)), "ip": sval(r, "ClientIp", "") or ""})
+    byus = sorted(set(x["byu"] for x in rc if x["byu"]))
+    before = {}
+    if byus:
+        for r in q.QuerySql("""
+                SELECT a.UserId, COUNT(*) AS N FROM dbo.ActivityLog a WITH (NOLOCK)
+                WHERE a.ActivityDate >= DATEADD(day, -90, %(w)s) AND a.ActivityDate < %(w)s AND a.UserId IN (%(u)s)
+                  AND (a.Activity LIKE 'Add Roles %%' OR a.Activity LIKE 'Remove Roles %%' OR a.Activity LIKE 'New User for:%%')
+                GROUP BY a.UserId""" % {"w": W, "u": ",".join(str(u) for u in byus)}):
+            before[sval(r, "UserId", 0)] = sval(r, "N", 0)
+    for x in rc:
+        x["firstTime"] = bool(x["byu"]) and not before.get(x["byu"])
+    out["roles"] = rc
+
+    # --- new access tokens
+    tk = []
+    for r in q.QuerySql("""
+            SELECT TOP 500 t.TokenId, t.UserId, u.Username, u.PeopleId, ISNULL(p.Name2, u.Username) AS Nm, t.Name, t.CreatedBy,
+                   ISNULL(cp.Name2, '') AS ByName, CONVERT(varchar(19), t.CreatedDate, 120) AS Created,
+                   CONVERT(varchar(19), t.Expiration, 120) AS Exp, %s AS Roles
+            FROM dbo.UserTokens t WITH (NOLOCK)
+            JOIN dbo.Users u WITH (NOLOCK) ON u.UserId = t.UserId
+            LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId
+            LEFT JOIN dbo.People cp WITH (NOLOCK) ON cp.PeopleId = t.CreatedBy
+            WHERE t.CreatedDate >= %s AND t.CreatedDate < %s ORDER BY t.CreatedDate DESC""" % (ROLES_OF, W, E)):
+        x = _login(sval(r, "UserId", 0), sval(r, "PeopleId", 0), sval(r, "Username", ""), sval(r, "Nm", ""),
+                   _role_list(sval(r, "Roles", "")))
+        x.update({"id": sval(r, "TokenId", 0), "name": sval(r, "Name", "") or "", "byp": sval(r, "CreatedBy", 0) or 0,
+                  "byName": sval(r, "ByName", "") or "", "at": sval(r, "Created", "") or "", "exp": sval(r, "Exp", "") or ""})
+        tk.append(x)
+    out["tokens"] = tk
+
+    # --- new scripts and pages (only creation is dated)
+    ct = []
+    for r in q.QuerySql("""
+            SELECT TOP 500 c.Id, c.Name, c.TypeID, ISNULL(c.CreatedBy, '') AS CreatedBy, CONVERT(varchar(19), c.DateCreated, 120) AS Created
+            FROM dbo.Content c WITH (NOLOCK)
+            WHERE c.DateCreated >= %s AND c.DateCreated < %s AND c.TypeID IN (0, 1, 4, 5) ORDER BY c.DateCreated DESC""" % (W, E)):
+        t = sval(r, "TypeID", 0)
+        ct.append({"id": sval(r, "Id", 0), "name": sval(r, "Name", ""), "type": CONTENT_TYPES.get(t, ""), "script": t in (4, 5),
+                   "by": sval(r, "CreatedBy", "") or "", "at": sval(r, "Created", "") or ""})
+    out["content"] = ct
+
+    # --- failed sign-ins, web and app. A wrong password is only logged by name when the login exists.
+    rx_real = re.compile(r"^(?:Mobile: Failed password by |failed password #\d+ by )(.+)$")
+    fail_by_target, fail_by_ip = {}, {}
+    for r in q.QuerySql("""
+            SELECT a.Activity, ISNULL(a.ClientIp, '') AS Ip, CONVERT(varchar(19), a.ActivityDate, 120) AS D
+            FROM dbo.ActivityLog a WITH (NOLOCK)
+            WHERE a.ActivityDate >= %s AND a.ActivityDate < %s AND (a.Activity LIKE 'Mobile: Failed password by %%' OR a.Activity LIKE 'failed password #%%'
+               OR a.Activity LIKE 'Mobile: Attempt to login by unknown user %%' OR a.Activity LIKE 'Invalid log in NoUserFound%%')""" % (W, E)):
+        act, ip, d = unicode(sval(r, "Activity", "") or ""), sval(r, "Ip", "") or "", sval(r, "D", "")
+        y = fail_by_ip.setdefault(ip, {"ip": ip, "n": 0, "targets": {}, "unknown": 0, "last": ""})
+        y["last"] = max(y["last"], d)
+        m = rx_real.match(act)
+        if not m:
+            y["unknown"] += 1
+            continue
+        tgt = m.group(1).strip()
+        y["n"] += 1
+        y["targets"][tgt.lower()] = 1
+        lg = who(tgt)       # a username and an email typed for the same login count as one
+        x = fail_by_target.setdefault(("u", lg["u"]) if lg else ("t", tgt.lower()), {"t": tgt, "n": 0, "away": 0, "ips": {}, "last": ""})
+        x["n"] += 1
+        x["away"] += 0 if home.get(ip) else 1     # not from a church building
+        x["ips"][ip] = 1
+        x["last"] = max(x["last"], d)
+    def found(t):           # TouchPoint found a login for t; one without a role is a member's own login
+        return brief(who(t)) or {"lv": "member"}
+    ft = [{"t": x["t"], "n": x["n"], "away": x["away"], "ips": len(x["ips"]), "last": x["last"], "login": found(x["t"])}
+          for x in fail_by_target.values()]
+    out["failTargets"] = sorted(ft, key=lambda z: (LEVEL_ORDER[z["login"]["lv"]], -z["n"]))[:200]
+    fi = []
+    for y in fail_by_ip.values():
+        lv = [found(t)["lv"] for t in y["targets"]]
+        fi.append({"ip": y["ip"], "n": y["n"], "targets": len(y["targets"]), "unknown": y["unknown"], "last": y["last"],
+                   "roleTargets": len([1 for v in lv if v != "member"]), "topTargets": len([1 for v in lv if v == "top"]),
+                   "home": home.get(y["ip"], 0),
+                   "spray": len(y["targets"]) >= SPRAY_MIN and not home.get(y["ip"]),
+                   "guess": y["unknown"] >= GUESS_MIN and not home.get(y["ip"])})
+    out["failIps"] = sorted(fi, key=lambda z: (-z["targets"], -z["unknown"], -z["n"]))[:100]
+    lk = []
+    for r in q.QuerySql("""
+            SELECT u.UserId, u.Username, ISNULL(u.FailedPasswordAttemptCount, 0) AS Fails,
+                   CONVERT(varchar(19), u.FailedPasswordAttemptWindowStart, 120) AS FailStart,
+                   CAST(ISNULL(u.IsLockedOut, 0) AS int) AS Locked, CONVERT(varchar(19), u.LastLockedOutDate, 120) AS LockedAt
+            FROM dbo.Users u WITH (NOLOCK)
+            WHERE (ISNULL(u.IsLockedOut, 0) = 1 AND u.LastLockedOutDate >= %(w)s AND u.LastLockedOutDate < %(e)s)
+               OR (ISNULL(u.FailedPasswordAttemptCount, 0) > 0 AND u.FailedPasswordAttemptWindowStart >= %(w)s
+                   AND u.FailedPasswordAttemptWindowStart < %(e)s)""" % {"w": W, "e": E}):
+        x = staff.get(sval(r, "UserId", 0))
+        if not x:           # members' own logins: not this page's business
+            continue
+        lk.append({"l": sval(r, "Username", ""), "fails": sval(r, "Fails", 0) or 0, "since": sval(r, "FailStart", "") or "",
+                   "locked": sval(r, "Locked", 0) == 1, "lockedAt": sval(r, "LockedAt", "") or "", "login": brief(x)})
+    out["lockouts"] = lk
+
+    # --- Forgot password. TouchPoint ends each log line with what it did:
+    #   u+      matched a login: emailed a reset link to that login's own email
+    #           (a second line "... not sent, the user must use SSO" when SSO is required)
+    #   u0p+    no login, but a person has that email: emailed a "create an account" link
+    #   u0p0n0  nothing matched, yet it looks like an email: emailed "no account found" to whatever was typed
+    #   u0p0    nothing matched, not an email: nothing sent
+    gx = re.compile(r"^ForgotPassword \('(.*)', ([unp0+]+)\)(.*)$")
+    fp_ip, fp_rows = {}, []
+    for r in q.QuerySql("""
+            SELECT a.Activity, ISNULL(a.ClientIp, '') AS Ip, CONVERT(varchar(19), a.ActivityDate, 120) AS D
+            FROM dbo.ActivityLog a WITH (NOLOCK)
+            WHERE a.ActivityDate >= %s AND a.ActivityDate < %s AND a.Activity LIKE 'ForgotPassword (%%'
+            ORDER BY a.ActivityDate DESC""" % (W, E)):
+        m = gx.match(unicode(sval(r, "Activity", "") or ""))
+        if not m:
+            continue
+        tgt, path, rest = m.group(1).strip(), m.group(2), m.group(3)
+        ip, d, tl = sval(r, "Ip", "") or "", sval(r, "D", ""), m.group(1).strip().lower()
+        y = fp_ip.setdefault(ip, {"ip": ip, "n": 0, "logins": {}, "people": {}, "strangers": {}, "nothing": 0, "last": ""})
+        y["n"] += 1
+        y["last"] = max(y["last"], d)
+        if path.endswith("u+"):
+            y["logins"][tl] = 1
+            fp_rows.append({"t": tgt, "at": d, "ip": ip, "sso": "SSO" in rest})
+        elif path == "u0p+":
+            y["people"][tl] = 1
+        elif path.endswith("n0"):
+            y["strangers"][tl] = 1
+        else:
+            y["nothing"] += 1
+    # which logins each matched request reached, found in SQL so nothing typed is pasted into a query
+    matched = {}
+    if fp_rows:
+        for r in q.QuerySql("""
+                WITH fp AS (SELECT DISTINCT LTRIM(RTRIM(SUBSTRING(a.Activity, 18, CHARINDEX(''', u', a.Activity + ''', u', 18) - 18))) AS T
+                            FROM dbo.ActivityLog a WITH (NOLOCK)
+                            WHERE a.ActivityDate >= %(w)s AND a.ActivityDate < %(e)s AND a.Activity LIKE 'ForgotPassword (%%' AND a.Activity LIKE '%%, u+)%%'),
+                m AS (SELECT fp.T, u.UserId FROM fp JOIN dbo.Users u WITH (NOLOCK) ON u.Username = fp.T
+                      UNION SELECT fp.T, u.UserId FROM fp JOIN dbo.People pp WITH (NOLOCK) ON pp.EmailAddress = fp.T
+                                                          JOIN dbo.Users u WITH (NOLOCK) ON u.PeopleId = pp.PeopleId
+                      UNION SELECT fp.T, u.UserId FROM fp JOIN dbo.People pp WITH (NOLOCK) ON pp.EmailAddress2 = fp.T
+                                                          JOIN dbo.Users u WITH (NOLOCK) ON u.PeopleId = pp.PeopleId)
+                SELECT m.T, u.UserId, u.PeopleId, u.Username, ISNULL(p.Name2, u.Username) AS Nm, %(roles)s AS Roles
+                FROM m JOIN dbo.Users u WITH (NOLOCK) ON u.UserId = m.UserId
+                LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = u.PeopleId""" % {"w": W, "e": E, "roles": ROLES_OF}):
+            x = _login(sval(r, "UserId", 0), sval(r, "PeopleId", 0), sval(r, "Username", ""), sval(r, "Nm", ""),
+                       _role_list(sval(r, "Roles", "")))
+            matched.setdefault(unicode(sval(r, "T", "") or "").strip().lower(), []).append(brief(x))
+    ri = []
+    for y in fp_ip.values():
+        lv = [z["lv"] for t in y["logins"] for z in matched.get(t, [])]
+        ri.append({"ip": y["ip"], "n": y["n"], "logins": len(y["logins"]), "people": len(y["people"]),
+                   "strangers": len(y["strangers"]), "nothing": y["nothing"], "last": y["last"],
+                   "roleLogins": len([1 for v in lv if v != "member"]), "home": home.get(y["ip"], 0),
+                   "hunt": len(y["logins"]) >= HUNT_MIN and not home.get(y["ip"]),
+                   "bomb": len(y["strangers"]) >= BOMB_MIN})
+    out["resetIps"] = sorted(ri, key=lambda z: (-z["logins"], -z["strangers"], -z["n"]))[:100]
+    # addresses doing something only an attacker does
+    bad = set(z["ip"] for z in fi if z["spray"] or z["guess"]) | set(z["ip"] for z in ri if z["hunt"] or z["bomb"])
+    bad.discard("")
+    for x in fp_rows:
+        x["logins"] = sorted(matched.get(x["t"].lower(), []), key=lambda z: LEVEL_ORDER[z["lv"]])
+        x["lv"] = x["logins"][0]["lv"] if x["logins"] else "member"
+        x["bad"] = x["ip"] in bad
+        x["home"] = home.get(x["ip"], 0)
+        # a powerful login asked for from an address it had not used, and that is not a church building
+        x["newAddr"] = bool([1 for z in x["logins"] if z["lv"] in ("top", "staff") and z["u"] in known
+                             and x["ip"] not in known[z["u"]]]) and not x["home"]
+    out["resetLogins"] = sorted(fp_rows, key=lambda z: z["at"], reverse=True)[:300]
+
+    # --- email address changed on someone who has a login with roles
+    ec = []
+    for r in q.QuerySql("""
+            SELECT TOP 300 c.PeopleId, c.UserPeopleId, CONVERT(varchar(19), c.Created, 120) AS D, d.Field,
+                   ISNULL(d.Before, '') AS B, ISNULL(d.After, '') AS A, ISNULL(p.Name2, '') AS Nm, ISNULL(bp.Name2, '') AS ByName
+            FROM dbo.ChangeLog c WITH (NOLOCK)
+            JOIN dbo.ChangeDetails d WITH (NOLOCK) ON d.Id = c.Id
+            LEFT JOIN dbo.People p WITH (NOLOCK) ON p.PeopleId = c.PeopleId
+            LEFT JOIN dbo.People bp WITH (NOLOCK) ON bp.PeopleId = c.UserPeopleId
+            WHERE c.Created >= %s AND c.Created < %s AND d.Field IN ('EmailAddress', 'EmailAddress2')
+              AND EXISTS (SELECT 1 FROM dbo.Users u WITH (NOLOCK) JOIN dbo.UserRole ur WITH (NOLOCK) ON ur.UserId = u.UserId
+                          WHERE u.PeopleId = c.PeopleId)
+            ORDER BY c.Created DESC""" % (W, E)):
+        pid = sval(r, "PeopleId", 0) or 0
+        logins = sorted([x for x in staff.values() if x["p"] == pid], key=lambda z: LEVEL_ORDER[z["lv"]])
+        after = unicode(sval(r, "A", "") or "").strip().lower()
+        later = [f for f in fp_rows if f["at"] >= sval(r, "D", "")
+                 and (f["t"].lower() == after or [1 for z in f["logins"] if z["p"] == pid])]
+        ec.append({"p": pid, "n": sval(r, "Nm", ""), "at": sval(r, "D", ""), "field": sval(r, "Field", ""),
+                   "before": sval(r, "B", "") or "", "after": sval(r, "A", "") or "", "byp": sval(r, "UserPeopleId", 0) or 0,
+                   "byName": sval(r, "ByName", "") or "", "self": (sval(r, "UserPeopleId", 0) or 0) == pid,
+                   "logins": [x["l"] for x in logins], "lv": logins[0]["lv"] if logins else "member",
+                   "top": sorted(set(z for x in logins for z in x["top"])), "resetAfter": len(later)})
+    out["emails"] = ec
+
+    # --- sign-ins and API use by powerful logins from an address they had not used in the 90 days before
+    ni = {}
+    for r in q.QuerySql("""
+            SELECT a.UserId, a.ClientIp, CASE WHEN a.Activity LIKE 'API:%%' THEN 'API' ELSE 'sign-in' END AS K, COUNT(*) AS N,
+                   CONVERT(varchar(19), MIN(a.ActivityDate), 120) AS First, CONVERT(varchar(19), MAX(a.ActivityDate), 120) AS Last
+            FROM dbo.ActivityLog a WITH (NOLOCK)
+            WHERE a.ActivityDate >= %(w)s AND a.ActivityDate < %(e)s AND a.UserId IN (%(pu)s)
+              AND (a.Activity LIKE 'User %% logged in' OR a.Activity LIKE 'API:%%') AND ISNULL(a.ClientIp, '') <> ''
+            GROUP BY a.UserId, a.ClientIp, CASE WHEN a.Activity LIKE 'API:%%' THEN 'API' ELSE 'sign-in' END""" % {"w": W, "e": E, "pu": pw_users}):
+        uid, ip = sval(r, "UserId", 0), sval(r, "ClientIp", "")
+        if uid not in known or ip in known[uid] or home.get(ip):
+            continue                # no baseline, an address they use, or a church building
+        x = staff.get(uid)
+        if not x:
+            continue
+        e = ni.setdefault(uid, dict(brief(x), ips=[]))
+        e["ips"].append({"ip": ip, "k": sval(r, "K", ""), "n": sval(r, "N", 0) or 0, "bad": ip in bad,
+                         "first": sval(r, "First", "") or "", "last": sval(r, "Last", "") or ""})
+    out["newIps"] = sorted(ni.values(), key=lambda z: (-len([1 for i in z["ips"] if i["bad"]]), LEVEL_ORDER[z["lv"]], -len(z["ips"])))[:100]
+
+    # --- large email sends; the sender's first in the 90 days before stands out
+    big = []
+    for r in q.QuerySql("""
+            SELECT TOP 40 q.Id, CONVERT(varchar(19), q.Queued, 120) AS D, ISNULL(q.FromAddr, '') AS Fa, ISNULL(q.Subject, '') AS Su,
+                   ISNULL(q.QueuedBy, 0) AS SentBy, ISNULL(bp.Name2, '') AS ByName, x.N,
+                   (SELECT COUNT(*) FROM dbo.EmailQueue q2 WITH (NOLOCK)
+                     WHERE q2.QueuedBy = q.QueuedBy AND q2.Queued >= DATEADD(day, -90, %(w)s) AND q2.Queued < %(w)s
+                       AND (SELECT COUNT(*) FROM dbo.EmailQueueTo t2 WITH (NOLOCK) WHERE t2.Id = q2.Id) >= 200) AS Before
+            FROM dbo.EmailQueue q WITH (NOLOCK)
+            CROSS APPLY (SELECT COUNT(*) AS N FROM dbo.EmailQueueTo t WITH (NOLOCK) WHERE t.Id = q.Id) x
+            LEFT JOIN dbo.People bp WITH (NOLOCK) ON bp.PeopleId = q.QueuedBy
+            WHERE q.Queued >= %(w)s AND q.Queued < %(e)s AND x.N >= 200
+            ORDER BY q.Queued DESC""" % {"w": W, "e": E}):
+        big.append({"id": sval(r, "Id", 0), "at": sval(r, "D", ""), "from": sval(r, "Fa", ""), "subject": sval(r, "Su", ""),
+                    "byp": sval(r, "SentBy", 0) or 0, "byName": sval(r, "ByName", "") or "", "n": sval(r, "N", 0) or 0,
+                    "first": not (sval(r, "Before", 0) or 0)})
+    out["bigEmails"] = big
+    # registration payments and giving, and online giving settings
+    out["money"] = audit_money(W, E, staff, home, bad, known)
+    out["money"]["watch"] = pay_watch(out.get("now", ""))
+    return out
+
+
 def reset_prep(raw_ids):
     """Right before the browser acts: each login's exact username and roles from
     the database now, not from when the page loaded, and the server's clock for
@@ -2386,6 +3361,16 @@ def handle_ajax():
             out["ok"] = True
             emit(safe_json(out))
 
+        elif a == "changes":
+            try:
+                d = int(getattr(model.Data, "aa_days", 7) or 7)
+            except Exception:
+                d = 7
+            emit(safe_json(audit_changes(d, _day(getattr(model.Data, "aa_from", "")), _day(getattr(model.Data, "aa_to", "")))))
+
+        elif a == "kiosks":
+            emit(safe_json(kiosk_status()))
+
         elif a == "resetwatch":
             emit(safe_json(reset_watch()))
 
@@ -2771,6 +3756,8 @@ def render():
         + '<button data-tab="inv">Involvements</button>'
         + '<button data-tab="token">Tokens</button>'
         + '<button data-tab="reset">Sign-in reset</button>'
+        + '<button data-tab="kiosk">Kiosks &amp; printers</button>'
+        + '<button data-tab="changes">Recent changes</button>'
         + '<button data-tab="todo">What to do</button></div>'
         + '<div class="pane" id="pane-person"><div class="row2">'
         +   '<div style="width:330px;flex:none">'
@@ -2822,7 +3809,7 @@ def render():
         +     '<div class="right" id="idet" style="max-width:520px">'
         +       'Pick an involvement to see who is in it.</div>'
         +   '</div></div>'
-        + RESET_PANE
+        + RESET_PANE + KIOSK_PANE + CHANGES_PANE
         + '<div class="pane" id="pane-token"><div id="tsum" class="warn"></div>'
         +   '<input type="search" id="tq" placeholder="Search an owner or a login">'
         +   '<div id="tlist"></div></div>'
@@ -2831,7 +3818,369 @@ def render():
         +   ';var DC_SCRIPT_ID=' + safe_json(DC_SCRIPT_ID)
         +   ';var DC_API_BASE=' + safe_json(DC_API_BASE)
         +   ';var SCRIPT_FALLBACK=' + safe_json(get_script_name()) + ';</script>'
-        + JS + RESET_JS + '</div>')
+        + JS + RESET_JS + KIOSK_JS + CHANGES_JS + '</div>')
+
+
+CHANGES_PANE = (
+    '<div class="pane" id="pane-changes">'
+    + '<div class="warn"><b>Recent changes and warning signs.</b> New logins, role changes, new access tokens and new scripts, '
+    + 'with who did each and from where, plus the patterns an attacker leaves: wrong passwords tried across many logins, '
+    + 'Forgot password used against your logins or to email strangers, email addresses changed on logins, and powerful logins '
+    + 'used from new places. All read from what TouchPoint already records; nothing here changes anything.</div>'
+    + '<div class="tfil"><b>Last</b> <select id="cdays" style="width:auto;margin:0"><option value="7" selected>7 days</option>'
+    +   '<option value="30">30 days</option><option value="90">90 days</option><option value="custom">Custom dates</option></select> '
+    +   '<span id="crange" style="display:none"><input type="date" id="cfrom" style="width:auto;margin:0"> to '
+    +   '<input type="date" id="cto" style="width:auto;margin:0"></span> '
+    +   '<button class="btn" id="cnow">Check again</button> <span id="cwhen" class="muted"></span></div>'
+    + '<div class="muted" style="font-size:12px;margin:2px 0 10px">Logins are labeled by level: '
+    +   '<span class="rst bad">Top access</span> Admin, Developer, finance roles, API or full Special Content; '
+    +   '<span class="rst wait">Staff</span> sees or changes everyone (Access, Edit and similar); '
+    +   '<span class="rst">Leader</span> OrgLeadersOnly; <span class="rst">Member login</span> no roles.</div>'
+    + '<h4 style="margin:14px 0 6px">Warning signs</h4><div id="cwarn">Loading...</div>'
+    + '<div id="cdetail" style="margin-top:14px"></div>'
+    + '</div>')
+
+
+CHANGES_JS = r"""
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+function blocked(u){ u=String(u||'');
+  if(/\/Account\/ChangePassword/i.test(u)) return 'TouchPoint is asking you to change your password before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/AuthSetup|\/Auth(\?|$)/i.test(u)) return 'TouchPoint is asking you to set up two-factor sign-in before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/Logon/i.test(u)) return 'You are signed out of TouchPoint. Sign in again, then reload this page.';
+  return ''; }
+function post(params, cb){
+  var x=new XMLHttpRequest(); x.open('POST', window.location.pathname, true);
+  x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+  x.onload=function(){ var why=blocked(x.responseURL); if(why){ cb({ok:false, message:why}); return; }
+    try{ cb(JSON.parse(x.responseText)); } catch(e){ cb({ok:false, message:/^\s*</.test(x.responseText||'') ? 'TouchPoint answered with a page instead of data. Reload this page.' : String(x.responseText||'').slice(0,400)}); } };
+  x.onerror=function(){ cb({ok:false, message:'Could not reach TouchPoint.'}); };
+  var b=[]; for(var k in params){ b.push(k+'='+encodeURIComponent(params[k])); } x.send(b.join('&'));
+}
+var C={d:null, loaded:false, all:false};
+var LV={top:'Top access', staff:'Staff', leader:'Leader', roles:'Other roles', member:'Member login'};
+var POWER={top:1, staff:1};
+function t(s){ return Date.parse(String(s||'').replace(' ','T')); }
+function fmt(s){ if(!s) return ''; var d=new Date(t(s)); if(isNaN(d)) return s;
+  var o={month:'short',day:'numeric'}; if(C.d && String(s).slice(0,4)!==String(C.d.now).slice(0,4)) o.year='numeric';
+  return d.toLocaleDateString(undefined,o)+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function pl(n,a,b){ return n+' '+(n===1?a:b); }
+function dayText(s){ var d=new Date(t(s+' 12:00:00')); return isNaN(d) ? s : d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}); }
+function person(p, label){ return p ? '<a href="/Person2/'+p+'#tab-user" target="_blank" rel="noopener">'+esc(label)+'</a>' : esc(label); }
+function by(x){ return x ? person(x.p, x.n || x.l) : '<span class="muted">not recorded</span>'; }
+function lvText(x){ return !x ? '' : (x.lv==='top' && (x.top||[]).length ? 'Top access ('+x.top.join(', ')+')' : (LV[x.lv]||'')); }
+function badge(x){ if(!x || !x.lv) return '';
+  var c = x.lv==='top' ? 'rst bad' : x.lv==='staff' ? 'rst wait' : 'rst';
+  return ' <span class="'+c+'">'+esc(lvText(x))+'</span>'; }
+function addr(ip){ var h=C.d.home[ip];
+  return '<span class="mono">'+esc(ip||'(none)')+'</span>'+(h ? ' <span class="rst done" title="Several of your own people sign in from this address: a church building, or a shared service like iCloud Private Relay">'+pl(h,'of your people signs in here','of your people sign in here')+'</span>' : ''); }
+function table(head, rows){ return rows.length ? '<div class="scroll" style="max-height:420px"><table><thead><tr>'+head.map(function(h){ return '<th>'+h+'</th>'; }).join('')+
+  '</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>' : '<div class="muted">None.</div>'; }
+function sec(title, n, inner){ return '<details class="sec"><summary><span class="t">'+title+'</span><span class="pill">'+n+'</span></summary><div class="in">'+inner+'</div></details>'; }
+function list(a, f, k){ k=k||5; return a.slice(0,k).map(f).join('; ')+(a.length>k ? '; and '+(a.length-k)+' more' : ''); }
+function sum(a, f){ var n=0; a.forEach(function(x){ n+=f(x); }); return n; }
+
+function warnings(d){
+  var w=[];
+  // attacks on sign-in
+  var spray=d.failIps.filter(function(x){ return x.spray; });
+  if(spray.length) w.push(['red', 'Wrong passwords tried on many of your logins from '+pl(spray.length,'address','addresses'),
+    list(spray, function(x){ return x.ip+' ('+pl(x.n,'wrong password','wrong passwords')+' on '+pl(x.targets,'login','logins')+(x.topTargets?', '+x.topTargets+' with top access':'')+', last '+fmt(x.last)+')'; })+'.',
+    'These are real logins (TouchPoint only logs a wrong password by name when the login exists). If any of them signed in from one of these addresses it is listed above as taken. Send the addresses to TouchPoint to block.']);
+  d.newIps.forEach(function(x){ x.ips.forEach(function(ip){ if(ip.bad) w.push(['red', x.l+' was used from an address that attacked other logins',
+    lvText(x)+'. '+ip.k+' from '+ip.ip+' '+fmt(ip.first)+'.',
+    'Treat this login as taken: make it change its password and reset two-factor (Sign-in reset tab), and revoke its tokens.']); }); });
+  var hunt=d.resetIps.filter(function(x){ return x.hunt; });
+  if(hunt.length) w.push(['red', 'Forgot password used on '+pl(sum(hunt,function(x){return x.logins;}),'of your logins','of your logins')+' from '+pl(hunt.length,'address','addresses'),
+    list(hunt, function(x){ return x.ip+' ('+pl(x.logins,'login','logins')+(x.roleLogins?', '+x.roleLogins+' with roles':'')+', last '+fmt(x.last)+')'; })+'.',
+    'Each link goes to that login\'s own email, so nobody gets in unless they also control that email. Check Email changes below, and send the addresses to TouchPoint.']);
+  d.resetLogins.forEach(function(x){ if(x.bad && POWER[x.lv]) w.push(['red', 'Reset link for '+x.logins.map(function(z){ return z.l; }).join(', ')+' asked for from an attacking address',
+    lvText(x.logins[0])+'. '+fmt(x.at)+' from '+x.ip+'.', 'Confirm with them; if they did not ask, make the login change its password (Sign-in reset tab) and check its email address.']); });
+  // red when the wrong passwords came from outside the church's buildings
+  d.failTargets.forEach(function(x){ if(POWER[x.login.lv] && x.n>=5) w.push([x.away>=5 ? 'red' : 'amber', pl(x.n,'wrong password','wrong passwords')+' on '+(x.login.l||x.t),
+    lvText(x.login)+'. From '+pl(x.ips,'address','addresses')+(x.away ? ', '+x.away+' from outside your buildings' : ', all from your buildings')+', last '+fmt(x.last)+'.',
+    'Confirm with '+(x.login.n||'them')+' it was them (or the kiosk or printer that uses it). If not, make them change their password (Sign-in reset tab).']); });
+  d.lockouts.forEach(function(x){ w.push([POWER[x.login.lv]?'red':'amber', x.l+(x.locked?' locked out':' failing to sign in'),
+    lvText(x.login)+'. '+(x.locked ? 'Locked out '+fmt(x.lockedAt) : pl(x.fails,'failed sign-in','failed sign-ins')+' since '+fmt(x.since))+'.',
+    'Check with them, or with the kiosk or printer that uses it (Kiosks & printers tab).']); });
+  // changes to who can do what
+  d.logins.forEach(function(x){ if(POWER[x.lv]) w.push([x.lv==='top'?'red':'amber', 'New login '+x.l+': '+lvText(x),
+    'Created '+fmt(x.at)+' by '+(x.by ? (x.by.n||x.by.l) : 'nobody recorded')+(x.ip ? ' from '+x.ip : '')+'.', 'Confirm it was meant to be made. If not, remove its roles on the System tab.']); });
+  d.roles.forEach(function(x){ if(x.add && x.power.length) w.push([x.top.length?'red':'amber', x.power.join(', ')+' given to '+x.target,
+    fmt(x.at)+' by '+(x.by ? (x.by.n||x.by.l) : 'nobody recorded')+(x.ip ? ' from '+x.ip : '')+(x.firstTime ? '. Their first role change in the 90 days before.' : '.'),
+    'Confirm it was meant to happen.']); });
+  d.tokens.forEach(function(x){ if(POWER[x.lv] && x.byp && x.byp!==x.p) w.push([x.lv==='top'?'red':'amber', 'Access token for '+x.l+' made by someone else',
+    '"'+x.name+'" made '+fmt(x.at)+' by '+(x.byName||('person '+x.byp))+'. '+x.l+': '+lvText(x)+'.', 'Confirm it was meant to be made, or revoke it on the Tokens tab.']); });
+  d.emails.forEach(function(x){ w.push([(x.lv==='top' || x.resetAfter)?'red':'amber', 'Email changed on '+x.n+(x.logins.length ? ' ('+x.logins.join(', ')+')' : ''),
+    lvText(x)+'. '+fmt(x.at)+' by '+(x.self ? 'themselves' : (x.byName||'someone'))+': '+(x.before||'none')+' to '+(x.after||'none')+(x.resetAfter ? '. A reset link was asked for after.' : '.'),
+    'Confirm with them it was their change. Changing a login\'s email and then using Forgot password is how accounts get taken.']); });
+  d.resetLogins.forEach(function(x){ if(x.newAddr && x.lv==='top' && !x.bad) w.push(['amber', 'Reset link for '+x.logins[0].l+' asked for from a new address',
+    lvText(x.logins[0])+'. '+fmt(x.at)+' from '+x.ip+', which this login had not used in the 90 days before.', 'Usually them on a new phone or network. Confirm with them if unsure.']); });
+  // abuse that does not touch a login
+  var guess=d.failIps.filter(function(x){ return x.guess; });
+  if(guess.length) w.push(['amber', 'Usernames guessed from '+pl(guess.length,'address','addresses'),
+    pl(sum(guess,function(x){return x.unknown;}),'sign-in','sign-ins')+' with usernames TouchPoint does not have: '+list(guess, function(x){ return x.ip+' ('+x.unknown+', last '+fmt(x.last)+')'; })+'. TouchPoint\'s app answers differently for a real username, so this finds which ones exist.',
+    'Send the addresses to TouchPoint. None of these signed in.']);
+  var bomb=d.resetIps.filter(function(x){ return x.bomb; });
+  if(bomb.length) w.push(['amber', 'Forgot password used to email strangers from '+pl(bomb.length,'address','addresses'),
+    pl(sum(bomb,function(x){return x.strangers;}),'address','addresses')+' that are not in TouchPoint were sent its "no account found" email in your church\'s name: '+list(bomb, function(x){ return x.ip+' ('+x.strangers+', last '+fmt(x.last)+')'; })+
+    '. None of your logins is involved. Bots do this to flood someone\'s inbox, and spam reports against these emails can push your real church emails into spam.',
+    'Send the addresses to TouchPoint and ask them to limit or put a captcha on Forgot password.']);
+  d.bigEmails.forEach(function(x){ if(x.first) w.push(['amber','Large email from '+(x.byName||x.from), '"'+x.subject+'" to '+x.n+' people, '+fmt(x.at)+'. Their first email that large in the 90 days before.',
+    'Usually a new ministry email. If it looks wrong, check the email in TouchPoint.']); });
+  // money: worked out on the server, which has the amounts and families
+  var m=d.money||{flags:[], watch:{changes:[]}};
+  m.flags.forEach(function(f){ w.push([f.sev, f.t, String(f.d||'').replace('{at}', fmt(f.at)), f.w]); });
+  var wstart = d.range ? d.range.from+' 00:00:00' : '';
+  if(!wstart){ var s0=new Date(t(d.now)); s0.setDate(s0.getDate()-d.days); wstart=ymd(s0)+' '+String(d.now).slice(11); }
+  var wend = d.range ? d.range.to+' 23:59:59' : '9999';
+  var found=(m.watch.changes||[]).filter(function(c){ return c.at>=wstart && c.at<=wend; });
+  if(found.length){ var red=found.filter(function(c){ return c.red; });
+    w.push([red.length?'red':'amber', pl(found.length,'online giving setting','online giving settings')+' changed',
+      list(found, function(c){ return c.what+' "'+c.n+'" '+c.kind; }, 6)+'. Found between '+fmt(found[found.length-1].prev)+' and '+fmt(found[0].at)+'.',
+      'Confirm each change was made on purpose, especially payment processor accounts and giving page links: that is where online giving goes.']); }
+  var scripts=d.content.filter(function(x){ return x.script; });
+  if(scripts.length) w.push(['amber', pl(scripts.length,'new script','new scripts')+' in Special Content', scripts.slice(0,6).map(function(x){ return x.name; }).join(', ')+(scripts.length>6?', ...':'')+'. Scripts run with the rights of whoever runs them.',
+    'Check each was added on purpose (see New scripts below).']);
+  w.sort(function(a,b){ return (a[0]==='red'?0:1)-(b[0]==='red'?0:1); });
+  return w;
+}
+function draw(){
+  var d=C.d, w=warnings(d);
+  $('cwhen').textContent='Checked '+fmt(d.now)+'.';
+  var span = d.range ? 'from '+dayText(d.range.from)+' to '+dayText(d.range.to) : 'in the last '+d.days+' days';
+  $('cwarn').innerHTML = w.length ? w.map(function(x){ return '<div class="'+(x[0]==='red'?'danger':'warn')+'" style="margin:0 0 8px"><b>'+esc(x[1])+'.</b> '+esc(x[2])+
+    '<div style="margin-top:3px"><b>What to do:</b> '+esc(x[3])+'</div></div>'; }).join('') : '<div class="rswatch seen">No warning signs '+esc(span)+'.</div>';
+  var nl=d.logins.filter(function(x){ return C.all || x.r.length; }), h='';
+  h+=sec('New logins', d.logins.length, '<div class="tfil"><label><input type="checkbox" id="call"'+(C.all?' checked':'')+'> Show logins with no roles too (members making their own accounts)</label></div>'+
+    table(['Login','Level','Created','By','From','Signed in since'], nl.map(function(x){ return '<tr><td>'+person(x.p, x.l)+'<div class="muted" style="font-size:12px">'+esc(x.n)+'</div></td><td style="font-size:12px">'+badge(x)+'<div class="muted">'+esc(x.r.join(', ')||'no roles')+'</div></td>'+
+      '<td>'+esc(fmt(x.at))+'</td><td>'+by(x.by)+'</td><td class="mono">'+esc(x.ip)+'</td><td>'+esc(x.seen && x.seen>=x.at ? fmt(x.seen) : 'no')+'</td></tr>'; })));
+  h+=sec('Role changes', d.roles.length, table(['When','Change','Login','By','From'], d.roles.map(function(x){ return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+(x.add?'Added ':'Removed ')+esc(x.roles.join(', '))+
+      (x.add && x.top.length ? ' <span class="rst bad">top access</span>' : x.add && x.power.length ? ' <span class="rst wait">staff</span>' : '')+'</td>'+
+      '<td>'+person(x.pid, x.target)+'</td><td>'+by(x.by)+(x.firstTime?' <span class="rst wait">first in 90 days</span>':'')+'</td><td class="mono">'+esc(x.ip)+'</td></tr>'; })));
+  h+=sec('New access tokens', d.tokens.length, table(['Created','Login','Name','Made by','Expires'], d.tokens.map(function(x){ return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+person(x.p, x.l)+badge(x)+'</td><td>'+esc(x.name)+'</td>'+
+      '<td>'+esc(x.byName||'')+(x.byp && x.byp!==x.p ? ' <span class="rst wait">someone else</span>' : '')+'</td><td>'+esc(x.exp ? fmt(x.exp) : 'never')+'</td></tr>'; })));
+  h+=sec('New scripts and pages', d.content.length, '<div class="muted" style="font-size:12px;margin-bottom:6px">Only creation is dated; TouchPoint does not record edits to an existing script. A blank "Made by" usually means another script wrote it.</div>'+
+    table(['Created','Name','Kind','Made by'], d.content.map(function(x){ return '<tr><td>'+esc(fmt(x.at))+'</td><td class="mono">'+esc(x.name)+'</td><td>'+(x.script?'<span class="rst wait">'+esc(x.type)+'</span>':esc(x.type))+'</td><td>'+esc(x.by)+'</td></tr>'; })));
+  h+=sec('Failed sign-ins', d.failIps.length, '<div class="muted" style="font-size:12px;margin-bottom:6px">Web and app. "Your logins" are real logins that got a wrong password: TouchPoint only logs a wrong password by name when the login exists. '+
+    '"Unknown usernames" are names TouchPoint does not have. One address on '+d.min.spray+' or more of your logins is password spraying.</div>'+
+    table(['Address','Wrong passwords','Your logins','With roles','Unknown usernames','Last'], d.failIps.map(function(x){ return '<tr><td>'+addr(x.ip)+'</td><td>'+x.n+'</td><td>'+(x.spray?'<span class="rst bad">'+x.targets+'</span>':x.targets)+'</td>'+
+      '<td>'+(x.topTargets && !x.home ?'<span class="rst bad" title="Includes Top access logins">'+x.roleTargets+'</span>':x.roleTargets)+'</td><td>'+(x.guess?'<span class="rst wait">'+x.unknown+'</span>':x.unknown)+'</td><td>'+esc(fmt(x.last))+'</td></tr>'; }))+
+    (d.failTargets.length ? '<div style="margin-top:10px"><b>Logins that got wrong passwords</b></div>'+table(['Login','Level','Wrong passwords','Addresses','Last'], d.failTargets.map(function(x){
+      return '<tr><td>'+(x.login.p ? person(x.login.p, x.login.l) : esc(x.t))+(x.login.l && x.login.l.toLowerCase()!==x.t.toLowerCase() ? '<div class="muted" style="font-size:12px">typed '+esc(x.t)+'</div>' : '')+'</td><td>'+badge(x.login)+'</td><td>'+x.n+'</td><td>'+x.ips+'</td><td>'+esc(fmt(x.last))+'</td></tr>'; })) : ''));
+  h+=sec('Password reset requests', d.resetIps.length, '<div class="muted" style="font-size:12px;margin-bottom:6px">TouchPoint records what it did with each Forgot password request. '+
+    '<b>Your logins</b>: it emailed that login a reset link (to the login\'s own email). <b>People, no login</b>: it emailed a create-an-account link. '+
+    '<b>Not in TouchPoint</b>: nothing matched, yet it still emailed a "no account found" message to whatever was typed.</div>'+
+    table(['Address','Requests','Your logins','People, no login','Not in TouchPoint','Last'], d.resetIps.map(function(x){ return '<tr><td>'+addr(x.ip)+'</td><td>'+x.n+'</td>'+
+      '<td>'+(x.hunt?'<span class="rst bad">'+x.logins+'</span>':x.logins)+(x.roleLogins?' <span class="muted" style="font-size:12px">('+x.roleLogins+' with roles)</span>':'')+'</td><td>'+x.people+'</td>'+
+      '<td>'+(x.bomb?'<span class="rst wait">'+x.strangers+'</span>':x.strangers)+'</td><td>'+esc(fmt(x.last))+'</td></tr>'; }))+
+    (d.resetLogins.length ? '<div style="margin-top:10px"><b>Reset links sent to your logins</b></div>'+table(['When','Typed','Login','From'], d.resetLogins.map(function(x){
+      return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+esc(x.t)+(x.sso?' <span class="muted">(SSO, not sent)</span>':'')+'</td><td>'+(x.logins.length ? x.logins.map(function(z){ return person(z.p, z.l)+badge(z); }).join('<br>') : '<span class="muted">no longer found</span>')+'</td>'+
+        '<td>'+addr(x.ip)+(x.bad?' <span class="rst bad">attacking address</span>':'')+(x.newAddr?' <span class="rst wait">new for them</span>':'')+'</td></tr>'; })) : ''));
+  h+=sec('Email changes on logins', d.emails.length, table(['When','Person','From','To','By'], d.emails.map(function(x){ return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+person(x.p, x.n)+badge(x)+'</td><td>'+esc(x.before)+'</td><td>'+esc(x.after)+'</td><td>'+esc(x.self?'themselves':x.byName)+(x.resetAfter?' <span class="rst bad">reset asked for after</span>':'')+'</td></tr>'; })));
+  h+=sec('Powerful logins from new places', d.newIps.length, '<div class="muted" style="font-size:12px;margin-bottom:6px">Top access and Staff logins signing in or using the API from an address they had not used in the 90 days before. Church buildings are left out. Phones change addresses often, so most of these are ordinary; the ones that matter are marked as attacking addresses.</div>'+
+    table(['Login','New addresses'], d.newIps.map(function(x){ return '<tr><td>'+person(x.p, x.l)+badge(x)+'</td><td style="font-size:12px">'+x.ips.slice(0,8).map(function(i){ return '<span class="mono">'+esc(i.ip)+'</span> '+esc(i.k)+' x'+i.n+' '+esc(fmt(i.first))+(i.bad?' <span class="rst bad">attacking address</span>':''); }).join('<br>')+(x.ips.length>8?'<br>and '+(x.ips.length-8)+' more':'')+'</td></tr>'; })));
+  var m=d.money;
+  if(m){
+    var holds=function(x){ var a=[]; if(x.tran) a.push('ManageTransactions'); if(x.edit) a.push('Edit'); if(x.fin) a.push('finance role'); return a.length ? 'holds '+a.join(', ') : (x.l ? 'holds none of the money roles' : ''); };
+    var nm=function(x){ return !x ? '<span class="muted">not recorded</span>' : x.p ? person(x.p, x.n||x.l) : esc(x.n); };
+    var nd=function(v){ return v && v[0] ? v[0]+' <span class="muted">('+esc(v[1])+')</span>' : '<span class="muted">0</span>'; };
+    var first=function(x){ return x ? ' <span class="rst wait">first in 90 days</span>' : ''; };
+    h+=sec('Registration payments', m.reg.length, '<div class="muted" style="font-size:12px;margin-bottom:6px">Money entered by hand in involvements (by people with ManageTransactions or Edit, or by a script they ran) and refunds and voids. '+
+      'Hand-entered payments and fee cuts move no money through the card processor, so that is where a mistake or a favor would show. Refunds always go back to the original card.</div>'+
+      table(['Person','Payments entered by hand','Fees lowered','Fees added','Refunds and voids'], m.reg.map(function(x){ return '<tr><td>'+nm(x.by)+badge(x.by)+first(x.first)+'<div class="muted" style="font-size:12px">'+esc(holds(x.by))+
+        (x.script ? '; '+x.script+' recorded by a script they ran (Square or another payment sync)' : '')+'</div></td>'+
+        '<td>'+nd(x.paid)+'</td><td>'+nd(x.waived)+'</td><td>'+nd(x.charged)+'</td><td>'+nd(x.refunds)+'</td></tr>'; }))+
+      (m.refunds.length ? '<div style="margin-top:10px"><b>Refunds and voids</b></div>'+table(['When','Amount','For','Paid by','Done by','From'], m.refunds.map(function(x){
+        return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+esc(x.amt)+(x['void']?' <span class="muted">void</span>':'')+'</td><td>'+esc(x.what)+(x.gift?' <span class="rst">gift</span>':'')+'</td><td>'+esc(x.payer)+'</td>'+
+          '<td>'+nm(x.by)+(x.own?' <span class="rst bad">own family</span>':'')+first(x.first)+'</td><td>'+(x.ip?addr(x.ip):'')+(x.bad?' <span class="rst bad">attacking address</span>':'')+'</td></tr>'; })) : '')+
+      (m.largest.length ? '<div style="margin-top:10px"><b>Largest payments and fee cuts entered by hand</b></div>'+table(['When','For','Involvement','Amount','Entered by','Note'], m.largest.map(function(x){
+        return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+esc(x.whoName)+(x.own?' <span class="rst bad">own family</span>':'')+'</td><td>'+esc(x.org)+'</td><td>'+esc(x.amt)+' <span class="muted">'+(x.kind==='paid'?'payment':'fee lowered')+'</span></td>'+
+          '<td>'+nm(x.by)+'</td><td style="font-size:12px">'+esc(x.msg)+'</td></tr>'; })) : ''));
+    h+=sec('Giving', m.giving.length, '<div class="muted" style="font-size:12px;margin-bottom:6px">From TouchPoint\'s contribution log and who typed each gift in. Moving a gift to another person, into another year, or deleting it changes giving statements; '+
+      'doing any of that for your own family is the pattern to catch. Changes made by the card processor or by givers online are left out.</div>'+
+      table(['Person','Gifts entered','Edits','Moved to another family','Moved year','Splits','Deletes','Recurring gifts changed'], m.giving.map(function(x){
+        return '<tr><td>'+nm(x.by)+badge(x.by)+first(x.first)+'<div class="muted" style="font-size:12px">'+esc(holds(x.by))+'</div></td><td>'+nd(x.entered)+(x.own[0]?'<div class="rst wait">'+x.own[0]+' own family</div>':'')+'</td>'+
+          '<td>'+x.edits+'</td><td>'+(x.moved?'<span class="rst wait">'+x.moved+'</span>':0)+'</td><td>'+(x.years?'<span class="rst wait">'+x.years+'</span>':0)+'</td><td>'+x.splits+'</td>'+
+          '<td>'+x.deletes+(x.online?' <span class="muted">('+x.online+' online)</span>':'')+'</td><td>'+x.recurring+'</td></tr>'; }))+
+      (m.notes.length ? '<div style="margin-top:10px"><b>Changes worth a look</b></div>'+table(['When','What','Giver','Before','After','By'], m.notes.map(function(x){
+        var bt=[x.b.amt, x.b.date, x.b.pname||(x.b.pid===0?'no one':'')].filter(Boolean).join(', '), at=[x.a.amt, x.a.date, x.a.pname||(x.a.pid===0?'no one':'')].filter(Boolean).join(', ');
+        return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+(/own family/.test(x.kind)?'<span class="rst bad">'+esc(x.kind)+'</span>':esc(x.kind))+'</td><td>'+(x.pid?person(x.pid, x.who):'')+'</td>'+
+          '<td style="font-size:12px">'+esc(bt)+'</td><td style="font-size:12px">'+esc(at)+'</td><td>'+nm(x.by)+'</td></tr>'; })) : '')+
+      (m.pulled.length ? '<div style="margin-top:10px"><b>Giving taken out of TouchPoint</b> <span class="muted" style="font-size:12px">(statements, deposit files, the giving API)</span></div>'+
+        table(['Person','What','Times','From','Last'], m.pulled.map(function(x){ return '<tr><td>'+nm(x.by)+badge(x.by)+first(x.first)+'</td><td>'+esc(x.k)+'</td><td>'+x.n+'</td><td>'+(x.ip?addr(x.ip):'')+(x.bad?' <span class="rst bad">attacking address</span>':'')+'</td><td>'+esc(fmt(x.last))+'</td></tr>'; })) : ''));
+    var wc=m.watch||{changes:[]};
+    h+=sec('Online giving settings', wc.changes.length, '<div class="muted" style="font-size:12px;margin-bottom:6px">Payment processor accounts, funds, giving pages and giving settings ('+wc.items+' items). '+
+      'TouchPoint keeps no history of these, so this page compares them with its last check (a fingerprint only; no setting value is copied anywhere). '+
+      (wc.first ? 'This was the first check, so there is nothing to compare yet.' : 'Watching since '+esc(fmt(wc.since))+'. A change shows when someone next opens this tab.')+'</div>'+
+      table(['Found','Changed after','What','Change'], wc.changes.map(function(c){ return '<tr><td>'+esc(fmt(c.at))+'</td><td style="font-size:12px">'+esc(fmt(c.prev))+' (the check before)</td><td>'+esc(c.what)+': '+esc(c.n)+'</td>'+
+        '<td>'+(c.red?'<span class="rst bad">'+esc(c.kind)+'</span>':'<span class="rst wait">'+esc(c.kind)+'</span>')+'</td></tr>'; })));
+  }
+  h+=sec('Large emails (200 or more people)', d.bigEmails.length, table(['When','Subject','People','Sent by'], d.bigEmails.map(function(x){ return '<tr><td>'+esc(fmt(x.at))+'</td><td>'+esc(x.subject)+'</td><td>'+x.n+'</td><td>'+esc(x.byName||x.from)+(x.first?' <span class="rst wait">first this large</span>':'')+'</td></tr>'; })));
+  var open={}; [].forEach.call(document.querySelectorAll('#cdetail details[open] .t'), function(e){ open[e.textContent]=1; });
+  $('cdetail').innerHTML=h;
+  [].forEach.call(document.querySelectorAll('#cdetail details'), function(e){ var tt=e.querySelector('.t'); if(tt && open[tt.textContent]) e.open=true; });
+  var a=$('call'); if(a) a.onchange=function(){ C.all=this.checked; draw(); };
+}
+function ymd(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function load(){
+  var p={aa_action:'changes', aa_days:$('cdays').value}, custom=$('cdays').value==='custom';
+  $('crange').style.display = custom ? '' : 'none';
+  if(custom){
+    if(!$('cfrom').value){ var a=new Date(); a.setDate(a.getDate()-7); $('cfrom').value=ymd(a); }
+    if(!$('cto').value){ $('cto').value=ymd(new Date()); }
+    p.aa_days=7; p.aa_from=$('cfrom').value; p.aa_to=$('cto').value;
+  }
+  $('cwarn').innerHTML='Loading...';
+  post(p, function(r){
+    if(!r.ok){ $('cwarn').innerHTML='<div class="danger">'+esc(r.message||'Could not read.')+'</div>'; return; }
+    C.d=r; C.loaded=true; draw(); });
+}
+window.aaChangesShow=function(){ if(!C.loaded) load(); };
+$('cdays').onchange=load; $('cnow').onclick=load;
+$('cfrom').onchange=function(){ if($('cto').value) load(); }; $('cto').onchange=function(){ if($('cfrom').value) load(); };
+if((window.location.hash||'')==='#changes') load();
+})();
+</script>
+"""
+
+
+KIOSK_PANE = (
+    '<div class="pane" id="pane-kiosk">'
+    + '<div class="warn"><b>Which kiosks and label printers have stopped, and why.</b> Read live from TouchPoint, and '
+    + 'checked again every minute while this tab is open. TouchPoint\'s own kiosk check-in keeps its login in each '
+    + 'browser and records nothing per kiosk, so a kiosk that cannot sign in shows up here through its login: locked '
+    + 'out, failed sign-ins, or a new password it does not have yet.</div>'
+    + '<div class="tfil"><span id="kwhen" class="muted">Checking...</span> <button class="btn" id="know">Check now</button></div>'
+    + '<h4 style="margin:14px 0 6px">Needs attention</h4><div id="kneed"></div>'
+    + '<h4 style="margin:18px 0 6px">Print services</h4><div id="kprint"></div>'
+    + '<h4 style="margin:18px 0 6px">Logins kiosks and printers sign in with</h4><div id="klogins"></div>'
+    + '<h4 style="margin:18px 0 6px">Door kiosks</h4><div id="kdoors"></div>'
+    + '</div>')
+
+
+KIOSK_JS = r"""
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+function blocked(u){ u=String(u||'');
+  if(/\/Account\/ChangePassword/i.test(u)) return 'TouchPoint is asking you to change your password before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/AuthSetup|\/Auth(\?|$)/i.test(u)) return 'TouchPoint is asking you to set up two-factor sign-in before anything else. Do that (any TouchPoint page takes you there), then reload this page.';
+  if(/\/Logon/i.test(u)) return 'You are signed out of TouchPoint. Sign in again, then reload this page.';
+  return ''; }
+function post(params, cb){
+  var x=new XMLHttpRequest(); x.open('POST', window.location.pathname, true);
+  x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+  x.onload=function(){ var why=blocked(x.responseURL); if(why){ cb({ok:false, message:why}); return; }
+    try{ cb(JSON.parse(x.responseText)); } catch(e){ cb({ok:false, message:/^\s*</.test(x.responseText||'') ? 'TouchPoint answered with a page instead of data. Reload this page.' : String(x.responseText||'').slice(0,300)}); } };
+  x.onerror=function(){ cb({ok:false, message:'Could not reach TouchPoint.'}); };
+  var b=[]; for(var k in params){ b.push(k+'='+encodeURIComponent(params[k])); } x.send(b.join('&'));
+}
+var K={d:null, timer:null, title:document.title};
+var STUCK=90;   // seconds a label can wait before its print service counts as not printing
+function t(s){ return Date.parse(String(s||'').replace(' ','T')); }
+function mins(a, b){ return (t(b)-t(a))/60000; }
+function fmt(s){ if(!s) return 'never'; var d=new Date(t(s)); if(isNaN(d)) return s;
+  var o={month:'short',day:'numeric'}; if(K.d && String(s).slice(0,4)!==String(K.d.now).slice(0,4)) o.year='numeric';   // another year: say which
+  return d.toLocaleDateString(undefined,o)+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function ago(s){ if(!s || !K.d) return 'never'; var m=Math.round(mins(s, K.d.now)); if(m<1) return 'just now';
+  if(m<60) return m+' min ago'; if(m<48*60) return Math.round(m/60)+' hours ago'; return Math.round(m/1440)+' days ago'; }
+function dur(sec){ return sec<120 ? sec+' seconds' : Math.round(sec/60)+' minutes'; }
+function pl(n, a, b){ return n+' '+(n===1?a:b); }
+
+function analyze(d){
+  var need=[], wait={}, logins={}, covered={};
+  d.waiting.forEach(function(w){ wait[w.st]=w; });
+  d.logins.forEach(function(L){ logins[L.l.toLowerCase()]=L; L.svcs=[]; L.prob=[]; });
+  d.printers.forEach(function(p){
+    p.prob=[]; var L=logins[(p.login||'').toLowerCase()]; if(L) L.svcs.push(p.svc);
+    p.waitN=0; p.waitOld=0;
+    p.stations.forEach(function(st){ covered[st]=1; var w=wait[st]; if(w){ p.waitN+=w.n; p.waitOld=Math.max(p.waitOld, w.secs); } });
+    if(p.waitOld>=STUCK) p.prob.push(['red', pl(p.waitN,'label','labels')+' waiting, the oldest for '+dur(p.waitOld)+'. This print service is not printing.',
+      'Check the computer is on, Print Service is running and signed in, and the printers have labels.']);
+    if(!p.login) p.prob.push(['amber', 'No login saved for it.', 'Sign Print Service in on that computer.']);
+    else if(!L) p.prob.push(['red', 'Signs in as '+p.login+', which is not a login in TouchPoint anymore.', 'Sign Print Service in with a current login.']);
+    else {
+      if(L.locked) p.prob.push(['red', 'Its login, '+L.l+', is locked out.', 'Set a new password for '+L.l+' on its System tab (that unlocks it), then sign Print Service in again.']);
+      if(L.pw && p.seen && L.pw > p.seen) p.prob.push(['red', 'Its login\'s password changed '+fmt(L.pw)+', after this computer last signed in ('+fmt(p.seen)+').',
+        'Sign Print Service in again with the new password, then print a test label.']);
+      if(L.mc) p.prob.push(['amber', 'Its login, '+L.l+', must change its password.', 'Sign in with '+L.l+' once in a browser and set a new password, then sign Print Service in with it.']);
+    }
+    p.prob.forEach(function(x){ need.push({lv:x[0], what:'Print service '+p.svc, msg:x[1], todo:x[2]}); });
+  });
+  d.waiting.forEach(function(w){ if(!covered[w.st] && w.secs>=STUCK) need.push({lv:'red', what:'Station '+w.st,
+    msg:pl(w.n,'label','labels')+' waiting, the oldest for '+dur(w.secs)+', and no print service here prints for this station.',
+    todo:'Add '+w.st+' to a Print Service, or check the kiosk name on the kiosk matches.'}); });
+  d.logins.forEach(function(L){
+    var recentFail = L.fails>0 && L.failStart && mins(L.failStart, d.now) < 2*1440;
+    if(L.locked) L.prob.push(['red', 'Locked out'+(L.lockedAt ? ' since '+fmt(L.lockedAt) : '')+'. Every kiosk and printer using it is failing.',
+      'Set a new password for it on the System tab (that unlocks it), then sign every kiosk and printer using it in with that password.']);
+    else if(recentFail) L.prob.push(['red', pl(L.fails,'failed sign-in','failed sign-ins')+' since '+fmt(L.failStart)+'. Something is still using an old password.',
+      'Find the kiosks and printers using '+L.l+' and sign them in with the current password, before it locks.']);
+    if(L.pw && mins(L.pw, d.now) < 7*1440) L.prob.push(['amber', 'Password changed '+fmt(L.pw)+'. Every kiosk and printer that signed in with it before then needs the new one.',
+      'Sign each kiosk'+(L.svcs.length ? ' and '+pl(L.svcs.length,'print service','print services') : '')+' in again.']);
+    if(L.mc) L.prob.push(['amber', 'Must change its password at the next sign-in.', 'Sign in with it once in a browser and set a new password, then update every kiosk and printer using it.']);
+    if(L.req && !L.mfa && !L.exempt && d.st.mfaon) L.prob.push(['amber', 'Must set up two-factor before it can open TouchPoint screens in a browser. Kiosk check-in does not ask.', '', 1]);
+    L.prob.forEach(function(x){ if(!x[3]) need.push({lv:x[0], what:'Login '+L.l, msg:x[1], todo:x[2]}); });
+  });
+  // two-factor setup: one line for every login it applies to
+  var tf=d.logins.filter(function(L){ return L.req && !L.mfa && !L.exempt && d.st.mfaon; }).map(function(L){ return L.l; });
+  if(tf.length) need.push({lv:'amber', what:(tf.length===1 ? 'Login ' : 'Logins ')+tf.join(', '),
+    msg:(tf.length===1 ? 'Must' : 'Each must')+' set up two-factor before opening TouchPoint screens in a browser, like the check-in dashboard. Kiosk check-in and Print Service sign-ins do not ask for it.',
+    todo:'Set up two-factor on each once, or ask TouchPoint support about exempting the shared ones.'});
+  var newest=''; d.doors.forEach(function(k){ if(k.last > newest) newest=k.last; });
+  d.doors.forEach(function(k){ k.prob=[];
+    if(newest && k.n>=5 && mins(k.last, newest) > 2*1440) k.prob.push(['amber', 'No check-ins since '+fmt(k.last)+', while other door kiosks checked people in '+fmt(newest)+'.', 'Check that kiosk is on and signed in.']);
+    k.prob.forEach(function(x){ need.push({lv:x[0], what:'Door kiosk '+k.k, msg:x[1], todo:x[2]}); });
+  });
+  need.sort(function(a,b){ return (a.lv==='red'?0:1)-(b.lv==='red'?0:1); });
+  return need;
+}
+function badge(list){ if(!list.length) return '<span class="rst done">Working</span>';
+  var red=list.some(function(x){ return x[0]==='red'; }); return '<span class="rst '+(red?'bad':'wait')+'">'+(red?'Stopped':'Check')+'</span>'; }
+function probs(list){ return list.map(function(x){ return '<div class="'+(x[0]==='red'?'bad':'muted')+'" style="font-size:12px">'+esc(x[1])+'</div>'; }).join(''); }
+function draw(){
+  var d=K.d, need=analyze(d), red=need.filter(function(x){ return x.lv==='red'; }).length;
+  $('kwhen').textContent='Checked '+fmt(d.now)+'. Last label printed anywhere: '+fmt(d.lastPrinted)+'. Checks again every minute while this tab is open.';
+  $('kneed').innerHTML = need.length ? need.map(function(x){ return '<div class="'+(x.lv==='red'?'danger':'warn')+'" style="margin:0 0 8px"><b>'+esc(x.what)+':</b> '+esc(x.msg)+
+      '<div style="margin-top:3px"><b>What to do:</b> '+esc(x.todo)+'</div></div>'; }).join('')
+    : '<div class="rswatch seen">Nothing needs attention right now.</div>';
+  $('kprint').innerHTML = d.printers.length ? '<div class="scroll" style="max-height:none"><table><thead><tr><th>Computer</th><th>Signs in as</th><th>Prints for</th><th>Last signed in</th><th>Labels waiting</th><th>Status</th></tr></thead><tbody>'+
+    d.printers.map(function(p){ return '<tr><td class="mono">'+esc(p.svc)+'</td><td class="mono">'+esc(p.login||'none')+'</td><td style="font-size:12px">'+esc(p.stations.join(', '))+'</td>'+
+      '<td title="'+esc(fmt(p.seen))+'">'+esc(ago(p.seen))+'</td><td>'+(p.waitN ? pl(p.waitN,'label','labels')+', oldest '+esc(dur(p.waitOld)) : 'none')+'</td><td>'+badge(p.prob)+probs(p.prob)+'</td></tr>'; }).join('')+'</tbody></table></div>'
+    : '<div class="muted">No TouchPoint Print Service has signed in to this database.'+(d.printerError ? ' ('+esc(d.printerError)+')' : '')+'</div>';
+  $('klogins').innerHTML = d.logins.length ? '<div class="scroll" style="max-height:none"><table><thead><tr><th>Login</th><th>Roles</th><th>Last sign-in</th><th>Password changed</th><th>Used by</th><th>Status</th></tr></thead><tbody>'+
+    d.logins.map(function(L){ var used=[]; if(L.svcs.length) used.push(pl(L.svcs.length,'print service','print services')); if(L.desks) used.push(pl(L.desks,'OneVisit desk','OneVisit desks'));
+      return '<tr><td><a href="/Person2/'+L.p+'#tab-user" target="_blank" rel="noopener" class="mono">'+esc(L.l)+'</a><div class="muted" style="font-size:12px">'+esc(L.n)+'</div></td>'+
+        '<td style="font-size:12px">'+esc(L.r.join(', '))+'</td><td title="'+esc(fmt(L.login))+'">'+esc(ago(L.login))+'</td><td>'+esc(fmt(L.pw))+'</td><td style="font-size:12px">'+esc(used.join(', ')||'kiosks')+'</td>'+
+        '<td>'+badge(L.prob)+probs(L.prob)+'</td></tr>'; }).join('')+'</tbody></table></div>'+
+      '<div class="muted" style="font-size:12px;margin-top:4px">Logins print services sign in with, logins holding Checkin whose name looks like a shared device login (kiosk, checkin, print, station, lobby, desk), and logins with OneVisit desks.</div>'
+    : '<div class="muted">No device logins found.</div>';
+  $('kdoors').innerHTML = d.doors.length ? '<div class="scroll" style="max-height:none"><table><thead><tr><th>Kiosk</th><th>Last check-in</th><th>Last 30 days</th><th>Status</th></tr></thead><tbody>'+
+    d.doors.map(function(k){ return '<tr><td class="mono">'+esc(k.k)+'</td><td title="'+esc(fmt(k.last))+'">'+esc(ago(k.last))+'</td><td>'+k.n+'</td><td>'+badge(k.prob)+probs(k.prob)+'</td></tr>'; }).join('')+'</tbody></table></div>'
+    : '<div class="muted">No door check-ins in the last 30 days.</div>';
+  document.title = red ? '('+red+') Kiosks or printers stopped - '+K.title : K.title;
+}
+function load(){
+  clearTimeout(K.timer);
+  post({aa_action:'kiosks'}, function(r){
+    if(!r.ok){ $('kwhen').textContent=r.message||'Could not check.'; }
+    else { K.d=r; draw(); }
+    K.timer=setTimeout(function tick(){ if(document.hidden || !$('pane-kiosk').classList.contains('on')){ K.timer=setTimeout(tick, 15000); return; } load(); }, 60000);
+  });
+}
+window.aaKioskShow=function(){ load(); };
+window.aaKioskHide=function(){ document.title=K.title; };
+$('know').onclick=load;
+if((window.location.hash||'')==='#kiosk') load();
+})();
+</script>
+"""
 
 
 RESET_PANE = (
@@ -4228,7 +5577,7 @@ function drawTokens(){
 function showTab(which){
   // every tab button's data-tab has to appear here or the click falls through
   // to the default and lands on By role
-  var known={role:1,person:1,inv:1,token:1,todo:1,reset:1};
+  var known={role:1,person:1,inv:1,token:1,todo:1,reset:1,kiosk:1,changes:1};
   if(!known[which]) which='role';
   document.querySelectorAll('#aa .tabs button').forEach(function(x){
     x.classList.toggle('on', x.dataset.tab===which); });
@@ -4238,6 +5587,9 @@ function showTab(which){
   // page, so it is re-read on every visit rather than trusted from load time
   if(which === 'todo' && typeof loadLog === 'function') loadLog();
   if(which === 'reset' && window.aaResetShow) window.aaResetShow();
+  if(which === 'kiosk' && window.aaKioskShow) window.aaKioskShow();
+  if(which === 'changes' && window.aaChangesShow) window.aaChangesShow();
+  if(which !== 'kiosk' && window.aaKioskHide) window.aaKioskHide();
   // keep it in the url so a refresh, or coming back from a link, lands where
   // you were rather than resetting to the first tab
   try{ history.replaceState(null,'','#'+which); }catch(e){ }
