@@ -31,6 +31,35 @@
 #                      tab viewed).
 #   2.0.2  2026-11-15  TouchPoint's plain page title is hidden; the dashboard's
 #                      own header is the only title.
+#   2.1.0  2026-12-24  Sign-in health: spots "sign-out storms", when people are sent
+#                      back to the login page over and over, and shows which
+#                      TouchPoint servers came online or stopped at the time. One
+#                      line on Overview; chart, storms, servers and a Copy for
+#                      TouchPoint support button on Login Activity. Names of the
+#                      people caught in it show for Admins only.
+#   2.2.0  2026-12-24  Login Activity has a rail beside it listing every section
+#                      (and the Sign-in Health parts); it lights up the one you
+#                      are reading and jumps to one on a click. On a phone it is
+#                      a menu at the top. Person links in the login lists now go
+#                      to your own TouchPoint (they pointed at one church's site).
+#                      Sign-in health is quieter: a storm needs 3 or more people,
+#                      or 2 with a server change around then (2 alone shows as
+#                      small); the servers list shows the ones running now and the
+#                      ones tied to a storm, with Show all for the rest; the
+#                      support summary says when app sign-ins were caught too.
+#                      The TouchPoint app signs in 2 or 3 times at once when it
+#                      opens, so sign-ins by one login within 5 seconds count once
+#                      (they had been counted as a loop). Each storm has a By server
+#                      verdict: every server affected alike, mostly one server, or
+#                      mostly the new (or the old) servers.
+#   2.2.1  2026-12-24  Sign-in Health is simpler: the status, tips for staff while
+#                      it happens (reload first; why the home page loops and the
+#                      DisableCustomHomepage switch), the chart and a plain list of
+#                      storms. Server names, the By server verdict and who looped
+#                      are under Details, closed until clicked. Servers that go
+#                      quiet while the others keep logging are marked within
+#                      minutes and named in the support summary. Overview says
+#                      Storm yesterday when it was.
 #
 # Print Queue Details (2026-11-15): each waiting job now shows what is in it,
 # flags label designs with no fields (they can never print and jam the print
@@ -59,7 +88,7 @@ model.Header = ''          # the page draws its own title; TouchPoint's is hidde
 # installs it in place.
 import json
 import re
-APP_VERSION = '2.0.2'                              # bump on each release published
+APP_VERSION = '2.2.1'                              # bump on each release published
 DC_SCRIPT_ID = 'TPxi_TechnicalStatus'
 # scripts.displaycache.com is the public domain for browser-side version checks.
 # workers.dev is used for server-side fetches (bypasses Cloudflare Bot Fight Mode).
@@ -451,6 +480,345 @@ loginRatio = q.QuerySqlTop1(sqlLoginRatio)
 Data.successCount = loginRatio.SuccessCount if loginRatio else 0
 Data.failureCount = loginRatio.FailureCount if loginRatio else 0
 
+# --- Sign-in health (2.1.0) ---------------------------------------------------
+# TouchPoint runs each site on several servers at once and replaces them every day or
+# so; ActivityLog.Machine records which one handled each action. When a new server
+# cannot read the sign-in another one issued, everyone whose request lands on it is sent
+# back to the login page, over and over. This reads 7 days of sign-ins ("User <login>
+# logged in", web and app) and servers, and finds those storms. On a normal day at most
+# one person at a time signs in 3 times minutes apart (several tabs, a typo); two or more
+# people doing it in the same 10 minutes is the storm.
+import datetime
+
+SI_GAP = 600        # sign-ins this close together (seconds) are one run
+SI_RUN = 3          # a run this long is someone being sent back to the login page
+SI_STORM = 2        # this many people in a run in the same 10 minutes is a storm
+SI_BURST = 5        # sign-ins by one login this close (seconds) are one (the app's bursts)
+
+
+def _si_jstr(s):
+    if not isinstance(s, (str, unicode)):
+        s = unicode(s)
+    out = ['"']
+    for ch in s:
+        try:
+            c = ord(ch)
+        except Exception:
+            out.append('\\ufffd')
+            continue
+        if c == 0x22:
+            out.append('\\"')
+        elif c == 0x5C:
+            out.append('\\\\')
+        elif c < 0x20 or c >= 0x7F or c in (0x26, 0x3C, 0x3E):
+            out.append('\\u%04x' % c)       # also & < > so it is safe inside a script tag
+        else:
+            out.append(chr(c))
+    out.append('"')
+    return ''.join(out)
+
+
+def _si_json(o):
+    if o is None:
+        return 'null'
+    if o is True:
+        return 'true'
+    if o is False:
+        return 'false'
+    if isinstance(o, bool):
+        return 'true' if o else 'false'
+    if isinstance(o, (int, long)):
+        return str(o)
+    if isinstance(o, float):
+        return 'null' if o != o else repr(o)
+    if isinstance(o, (str, unicode)):
+        return _si_jstr(o)
+    if isinstance(o, dict):
+        return '{' + ','.join(_si_jstr(unicode(k)) + ':' + _si_json(v) for k, v in o.items()) + '}'
+    if isinstance(o, (list, tuple)):
+        return '[' + ','.join(_si_json(x) for x in o) + ']'
+    return _si_jstr(unicode(o))
+
+
+def _si_t(d):
+    return "%d:%02d %s" % (d.hour % 12 or 12, d.minute, "AM" if d.hour < 12 else "PM")
+
+
+def _si_d(d):
+    return "%s %d %s" % (d.strftime("%b"), d.day, _si_t(d))
+
+
+def signin_health(now_text=None, admin=False):
+    """Sign-out storms in the last 7 days. now_text (YYYY-MM-DD HH:MM:SS) is for testing."""
+    fmt = "%Y-%m-%d %H:%M:%S"
+    def dt(s):
+        try:
+            return datetime.datetime.strptime(str(s)[:19], fmt)
+        except Exception:
+            return None
+    now = dt(now_text) if now_text else None
+    if not now:
+        for r in q.QuerySql("SELECT CONVERT(varchar(19), GETDATE(), 120) AS N"):
+            now = dt(r.N)
+    if not now:
+        return None
+    start = now - datetime.timedelta(days=7)
+    win = "ActivityDate >= '%s' AND ActivityDate <= '%s'" % (start.strftime("%Y%m%d %H:%M:%S"), now.strftime("%Y%m%d %H:%M:%S"))
+    ins = []
+    for r in q.QuerySql("SELECT CONVERT(varchar(19), ActivityDate, 120) AS D, Activity, ISNULL(Machine, '') AS M, "
+                        "CAST(ISNULL(Mobile, 0) AS int) AS Mob FROM dbo.ActivityLog WITH (NOLOCK) "
+                        "WHERE " + win + " AND Activity LIKE 'User % logged in' ORDER BY ActivityDate"):
+        m = re.match(r"^User (.+) logged in$", unicode(r.Activity or ""))
+        d = dt(r.D)
+        if m and d:
+            ins.append((d, m.group(1).strip().lower(), unicode(r.M or ""), r.Mob == 1))
+    # the TouchPoint app signs in two or three times at once when it opens (parallel requests,
+    # often on different servers, milliseconds apart); a burst within a few seconds counts once
+    kept, last_raw = [], {}
+    for x in ins:
+        p = last_raw.get(x[1])
+        last_raw[x[1]] = x[0]
+        if p is not None and (x[0] - p).total_seconds() < SI_BURST:
+            continue
+        kept.append(x)
+    ins = kept
+    servers = []
+    for r in q.QuerySql("SELECT ISNULL(Machine, '') AS M, COUNT(*) AS N, CONVERT(varchar(19), MIN(ActivityDate), 120) AS F, "
+                        "CONVERT(varchar(19), MAX(ActivityDate), 120) AS L FROM dbo.ActivityLog WITH (NOLOCK) "
+                        "WHERE " + win + " GROUP BY ISNULL(Machine, '')"):
+        servers.append({"m": unicode(r.M or ""), "n": int(r.N or 0), "f": dt(r.F), "l": dt(r.L)})
+    # web servers share a name apart from the last few characters (tpsdb-sca000xx); the
+    # odd ones out (API, the database server) are not where people sign in
+    tot = {}
+    for s in servers:
+        if len(s["m"]) > 3:
+            tot[s["m"][:-3]] = tot.get(s["m"][:-3], 0) + s["n"]
+    prefix = max(tot, key=lambda k: tot[k]) if tot else ""
+    # actions by all web servers every 10 minutes, to tell when a server went quiet while the
+    # others kept logging (Dec 24: two servers went silent at 6:31 and the bounces began at 6:34;
+    # a server that turns every sign-in away has nothing to log, so it looks exactly like this)
+    busy = {}
+    if prefix:
+        for r in q.QuerySql("SELECT LEFT(CONVERT(varchar(16), ActivityDate, 120), 15) + '0' AS B, COUNT(*) AS N "
+                            "FROM dbo.ActivityLog WITH (NOLOCK) WHERE " + win + " AND Machine LIKE '" + prefix.replace("'", "''") + "%' "
+                            "GROUP BY LEFT(CONVERT(varchar(16), ActivityDate, 120), 15)"):
+            b = dt(unicode(r.B or "") + ":00")
+            if b:
+                busy[b] = int(r.N or 0)
+    def others_after(t):
+        return sum(n for b, n in busy.items() if b > t)
+    for s in servers:
+        s["kind"] = "blank" if not s["m"] else ("web" if prefix and s["m"].startswith(prefix) else "other")
+        s["new"] = bool(s["kind"] == "web" and s["f"] and s["f"] > start + datetime.timedelta(hours=2))
+        old = bool(s["l"] and s["l"] < now - datetime.timedelta(hours=2))
+        quiet = bool(s["l"] and s["n"] >= 5 and others_after(s["l"]) >= 30)
+        s["gone"] = bool(s["kind"] == "web" and (old or quiet))
+        s["quiet"] = bool(s["kind"] == "web" and quiet and not old)
+    # runs: one login signing in 3 or more times, each within 10 minutes of the last
+    by_user, runs = {}, []
+    for x in ins:
+        by_user.setdefault(x[1], []).append(x)
+    for u, ev in by_user.items():
+        cur = [ev[0]]
+        for e in ev[1:] + [None]:
+            if e is not None and (e[0] - cur[-1][0]).total_seconds() <= SI_GAP:
+                cur.append(e)
+                continue
+            if len(cur) >= SI_RUN:
+                runs.append({"u": u, "f": cur[0][0], "l": cur[-1][0], "n": len(cur),
+                             "servers": len(set(c[2] for c in cur if c[2])), "app": bool([1 for c in cur if c[3]])})
+            if e is not None:
+                cur = [e]
+    def b10(d):
+        return d.replace(minute=d.minute - d.minute % 10, second=0, microsecond=0)
+    ten = datetime.timedelta(minutes=10)
+    counts, loopers = {}, {}
+    for x in ins:
+        k = b10(x[0])
+        counts[k] = counts.get(k, 0) + 1
+    for rn in runs:
+        k = b10(rn["f"])
+        while k <= rn["l"]:
+            loopers.setdefault(k, set()).add(rn["u"])
+            k += ten
+    storms = []
+    for k in sorted(k for k, v in loopers.items() if len(v) >= SI_STORM):
+        if storms and (k - storms[-1]["l"]).total_seconds() <= 1200:
+            storms[-1]["l"] = k
+        else:
+            storms.append({"f": k, "l": k})
+    # by server: how often a sign-in there had to be repeated within 10 minutes. One bad
+    # server sits near 100% while the rest stay low; a fleet-wide problem lifts them all.
+    nxt = {}
+    for u, ev in by_user.items():
+        for i in range(len(ev) - 1):
+            nxt[(u, ev[i][0])] = (ev[i + 1][0] - ev[i][0]).total_seconds()
+    def again(x):
+        return nxt.get((x[1], x[0]), 1e9) <= SI_GAP
+    wins = [(st["f"], st["l"] + ten) for st in storms]
+    outside = [x for x in ins if not [1 for a, b in wins if a <= x[0] < b]]
+    base = float(len([x for x in outside if again(x)])) / len(outside) if outside else 0.1
+    def pct(a, n):
+        return int(round(100.0 * a / n)) if n else 0
+    def fast(x):        # undone on the very next pages: within a minute
+        return nxt.get((x[1], x[0]), 1e9) <= 60
+    def verdict(f, l, new_names, quiet_names=()):
+        v = verdict_core(f, l, new_names, quiet_names)
+        if quiet_names and v["kind"] in ("few", "none"):
+            v["text"] += " %s went quiet just before; a server that turns every sign-in away has nothing to log, so %s may be the cause." % (
+                ", ".join(quiet_names), "it" if len(quiet_names) == 1 else "they")
+        return v
+    def verdict_core(f, l, new_names, quiet_names):
+        # A sign-in on a bad server is undone on the next page (seconds); one on a good server
+        # lasts until a request lands on the bad one (a minute or more). So "undone within a
+        # minute" points at the server, and "again within 10 minutes" shows how widespread.
+        per = {}
+        for x in ins:
+            if f <= x[0] < l:
+                e = per.setdefault(x[2] or "(no name)", [0, 0, 0])
+                e[0] += 1
+                if again(x):
+                    e[1] += 1
+                if fast(x):
+                    e[2] += 1
+        tot = sum(v[0] for v in per.values())
+        totf = sum(v[2] for v in per.values())
+        enough = [(k, v) for k, v in per.items() if v[0] >= 3]
+        if tot < 6 or not enough:
+            return {"kind": "few", "text": "Too few sign-ins to tell which servers."}
+        k1, v1 = max(enough, key=lambda kv: (float(kv[1][2]) / kv[1][0], kv[1][0]))
+        rn, rf = tot - v1[0], totf - v1[2]
+        if float(v1[2]) / v1[0] >= 0.6 and (not rn or float(rf) / rn <= 0.25):
+            return {"kind": "one", "text": "Mostly one server: %s (%d of %d sign-ins there were undone within a minute; %d of %d on the others)." % (
+                k1, v1[2], v1[0], rf, rn)}
+        nn = sum(v[0] for k, v in per.items() if k in new_names)
+        nf = sum(v[2] for k, v in per.items() if k in new_names)
+        on, of = tot - nn, totf - nf
+        if nn >= 5 and on >= 5:
+            nr, orr = float(nf) / nn, float(of) / on
+            if nr >= 0.4 and orr <= nr / 2:
+                return {"kind": "new", "text": "Mostly the servers that came online then: %d%% of sign-ins there were undone within a minute, %d%% on the others." % (
+                    pct(nf, nn), pct(of, on))}
+            if orr >= 0.4 and nr <= orr / 2:
+                return {"kind": "old", "text": "Mostly the servers that were already running: %d%% of sign-ins there were undone within a minute, %d%% on the new ones." % (
+                    pct(of, on), pct(nf, nn))}
+        hi = [v for k, v in enough if float(v[1]) / v[0] >= max(0.25, 2 * base)]
+        if len(hi) * 10 >= len(enough) * 6:
+            rates = sorted(pct(v[1], v[0]) for k, v in enough)
+            text = "Every server we can see was affected alike: %d%% to %d%% of sign-ins had to sign in again within 10 minutes (normally about %d%%)." % (
+                rates[0], rates[-1], pct(len([x for x in outside if again(x)]), len(outside)) if outside else 10)
+            if quiet_names:
+                # the bad machines may be ones that log nothing because they turn everyone away
+                text += " %s went quiet just before; %s may still be answering and turning people away, since a server that rejects every sign-in has nothing to log." % (
+                    ", ".join(quiet_names), "it" if len(quiet_names) == 1 else "they")
+            return {"kind": "all", "text": text}
+        return {"kind": "none", "text": "No clear pattern by server."}
+    out_storms = []
+    for st in storms:
+        f, l = st["f"], st["l"] + ten
+        people = set(rn["u"] for rn in runs if rn["l"] >= f and rn["f"] < l)
+        n = sum(v for k2, v in counts.items() if f <= k2 < l)
+        w0 = f - datetime.timedelta(minutes=45)
+        started = sorted([s for s in servers if s["new"] and w0 <= s["f"] <= l], key=lambda s: s["f"])
+        stopped = sorted([s for s in servers if s["gone"] and w0 <= s["l"] <= l], key=lambda s: s["l"])
+        blank = [s for s in servers if s["kind"] == "blank" and s["f"] and s["f"] <= l and s["l"] >= w0]
+        same_day = f.date() == (l - datetime.timedelta(seconds=1)).date()
+        # two people at once with nothing changing on TouchPoint's side can be chance (live FBCH
+        # had two such blips in a week); it is a storm at 3 people, or 2 with a server change
+        minor = len(people) < 3 and not started and not stopped and not blank
+        if not minor:
+            for s in started + stopped:
+                s["storm"] = True
+        out_storms.append({"f": f.strftime(fmt), "l": l.strftime(fmt),
+                           "label": _si_d(f) + " to " + (_si_t(l) if same_day else _si_d(l)),
+                           "signins": n, "people": len(people), "minor": minor,
+                           "verdict": verdict(f, l, set(s["m"] for s in started), [s["m"] for s in stopped if s.get("quiet")]),
+                           "started": [[s["m"], _si_t(s["f"])] for s in started],
+                           "stopped": [[s["m"], _si_t(s["l"])] for s in stopped], "blank": bool(blank)})
+    big = [o for o in out_storms if not o["minor"]]
+    status = "normal"
+    if big:
+        since = (now - dt(big[-1]["l"])).total_seconds()
+        status = "now" if since <= 1800 else ("today" if since <= 86400 else "normal")
+    day, k = [], b10(now) - ten * 143
+    for i in range(144):
+        day.append([_si_t(k), counts.get(k, 0), len(loopers.get(k, ()))])
+        k += ten
+    srv = []
+    for s in sorted(servers, key=lambda s: (s["kind"] != "web", s["f"] or now)):
+        if s["kind"] == "blank":
+            what = "logged with no server name, which should not happen"
+        elif s["kind"] == "other":
+            what = "not a web server (API or database jobs)"
+        elif s.get("quiet"):
+            what = ("came online %s; " % _si_d(s["f"]) if s["new"] else "") + \
+                   "went quiet %s while the others kept logging (stopped, or still answering but failing)" % _si_d(s["l"])
+        elif s["new"] and s["gone"]:
+            what = "came online %s, stopped %s" % (_si_d(s["f"]), _si_d(s["l"]))
+        elif s["new"]:
+            what = "came online %s" % _si_d(s["f"])
+        elif s["gone"]:
+            what = "stopped %s" % _si_d(s["l"])
+        else:
+            what = "running the whole time"
+        if s.get("storm"):
+            what += " (around a sign-out storm)"
+        # TouchPoint swaps servers every day or so, so coming and going is normal; only the
+        # ones tied to a storm (and any with no name) are marked
+        srv.append({"m": s["m"] or "(no name)", "n": s["n"], "f": _si_d(s["f"]) if s["f"] else "", "l": _si_d(s["l"]) if s["l"] else "",
+                    "what": what, "kind": s["kind"], "storm": bool(s.get("storm") or s.get("quiet")),
+                    "now": bool(s["kind"] == "web" and not s["gone"])})
+    loops = []
+    if admin:
+        for rn in sorted(runs, key=lambda r: r["f"], reverse=True)[:60]:
+            loops.append({"u": rn["u"], "n": rn["n"], "f": _si_d(rn["f"]), "l": _si_t(rn["l"]), "servers": rn["servers"],
+                          "app": rn["app"], "storm": bool([1 for st in big if rn["l"].strftime(fmt) >= st["f"] and rn["f"].strftime(fmt) < st["l"]])})
+    # a short note for TouchPoint support
+    try:
+        host = unicode(model.CmsHost or "")
+    except Exception:
+        host = ""
+    web = [s for s in servers if s["kind"] == "web"]
+    lines = ["Sign-in problems on %s, from TouchPoint's ActivityLog (%s to %s):" % (host or "this TouchPoint site", _si_d(start), _si_d(now))]
+    if not big:
+        lines.append("- No sign-out storms found (never 3 or more people sent back to the login page over and over at the same time).")
+    for st in big:
+        t = "- %s: %d sign-ins; %d people were sent back to the login page over and over (3 or more sign-ins minutes apart)." % (
+            st["label"], st["signins"], st["people"])
+        if st["started"]:
+            t += " Servers that came online then: " + ", ".join("%s (%s)" % (a, b) for a, b in st["started"]) + "."
+        if st["stopped"]:
+            t += " Servers that stopped or went quiet then: " + ", ".join("%s (%s)" % (a, b) for a, b in st["stopped"]) + "."
+        if st["blank"]:
+            t += " A server logged actions with no machine name around then."
+        t += " By server: " + st["verdict"]["text"]
+        lines.append(t)
+    if len(big) < len(out_storms):
+        lines.append("- Also %d short blip(s) where 2 people signed in over and over at once with no server change; those may be chance." % (
+            len(out_storms) - len(big)))
+    if [1 for r in runs if r["app"] and [1 for st in big if r["l"].strftime(fmt) >= st["f"] and r["f"].strftime(fmt) < st["l"]]]:
+        lines.append("- People signing in from the TouchPoint app were caught too, not only web browsers.")
+    lines.append("- %d web servers handled this site in that time; %d came online and %d stopped during it." % (
+        len(web), len([s for s in web if s["new"]]), len([s for s in web if s["gone"]])))
+    if [1 for s in servers if s.get("quiet")]:
+        lines.append("- Went quiet while the others kept logging: " + ", ".join("%s (%s)" % (s["m"], _si_d(s["l"])) for s in servers if s.get("quiet")) +
+                     ". Please check whether these are still in the load balancer pool.")
+    if big:
+        lines.append("This pattern fits one or more servers that cannot read the sign-in the others issued (for example a machine key "
+                     "that does not match, or a server that has lost something it needs). Please check every instance in the pool.")
+    quiet_now = [s["m"] for s in servers if s.get("quiet")]
+    return {"now": now.strftime(fmt), "status": status, "storms": out_storms, "day": day, "servers": srv,
+            "quiet": quiet_now,
+            "loops": loops, "loopCount": len(runs), "loopPeople": len(set(r["u"] for r in runs)),
+            "admin": bool(admin), "summary": "\n".join(lines)}
+
+
+try:
+    _si_data = signin_health(admin=_ts_is_admin())
+except Exception as _si_e:
+    _si_data = {"error": unicode(_si_e)}
+_si_script = '<script>var TS_SIGNIN = ' + (_si_json(_si_data) if _si_data else 'null') + ';</script>'
+
 # Check if user account data was requested
 loadUserAccounts = getattr(model.Data, 'loadUsers', '') == "true"
 
@@ -705,6 +1073,32 @@ template = '''
             grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
             gap: 24px;
             margin-bottom: 24px;
+        }
+
+        /* Login Activity rail (2.2.0): the sections beside the page, following along */
+        .ts-lay { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
+        .ts-side { position: sticky; top: 12px; align-self: start; z-index: 4; }
+        .ts-main { min-width: 0; }
+        .ts-main .card, .ts-main h3 { scroll-margin-top: 14px; }
+        .ts-rail { display: flex; flex-direction: column; gap: 2px; background: white; border: 1px solid var(--gray-200); border-radius: var(--border-radius); padding: 10px 8px; max-height: calc(100vh - 24px); overflow: auto; box-shadow: var(--box-shadow); }
+        .ts-item { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 10px; font: inherit; font-weight: 600; color: var(--gray-700); cursor: pointer; }
+        .ts-item:hover { background: var(--gray-100); color: var(--gray-900); }
+        .ts-item.on { background: #EEF2FF; color: var(--primary-dark); box-shadow: inset 3px 0 0 var(--primary); }
+        .ts-item.ts-sub { padding: 5px 10px 5px 24px; font-weight: 500; font-size: 13px; color: var(--gray-500); }
+        .ts-item.ts-sub.on { color: var(--primary-dark); }
+        .ts-menu { display: none; }
+        .ts-flash { animation: tsFlash 1.8s ease-out; }
+        @keyframes tsFlash { 0% { box-shadow: 0 0 0 3px #F59E0B; } 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); } }
+        @media (prefers-reduced-motion: reduce) { .ts-flash { animation: none; outline: 2px solid #F59E0B; } }
+        @media (max-width: 900px) {
+            .ts-lay { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+            .ts-side { top: 6px; }
+            .ts-menu { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 48px; background: var(--secondary); color: white; border: 0; border-radius: 12px; padding: 8px 14px; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--box-shadow-md); }
+            .ts-menu small { display: block; color: var(--gray-300); font-size: 12px; }
+            .ts-menu b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .ts-menu > span:first-child { min-width: 0; }
+            .ts-rail { display: none; margin-top: 6px; max-height: calc(100vh - 80px); box-shadow: var(--box-shadow-lg); }
+            .ts-rail.open { display: flex; }
         }
         
         /* Overview KPI Cards */
@@ -1183,6 +1577,20 @@ template = '''
                     <div class="kpi-value">{{scriptCount}}</div>
                     <div class="kpi-subtitle">Recent script executions</div>
                 </div>
+
+                <!-- Sign-in Health (2.1.0): filled by tsSigninFill() -->
+                <div class="kpi-card success" id="tsSigninKpi">
+                    <div class="kpi-header">
+                        <div class="kpi-title">
+                            <i class="fas fa-heartbeat"></i> Sign-in Health
+                        </div>
+                        <div class="kpi-icon success" id="tsSigninIcon">
+                            <i class="fas fa-check-circle" id="tsSigninIconI"></i>
+                        </div>
+                    </div>
+                    <div class="kpi-value" id="tsSigninVal">...</div>
+                    <div class="kpi-subtitle" id="tsSigninSub">Checking the last 7 days</div>
+                </div>
             </div>
             
             <!-- Charts Section for Overview -->
@@ -1312,6 +1720,22 @@ template = '''
         
         <!-- Login Activity Tab -->
         <div id="login" class="tab-content">
+            <!-- Sign-in Health (2.1.0) -->
+            <div class="card" id="tsSigninCard">
+                <div class="card-header">
+                    <h2><i class="fas fa-heartbeat"></i> Sign-in Health (7 days)</h2>
+                    <button type="button" class="btn btn-secondary" id="tsSigninCopy" style="font-size: 12px; padding: 6px 12px;">
+                        <i class="fas fa-copy"></i> Copy for TouchPoint support
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div id="tsSigninText" style="margin-bottom: 12px; color: #374151;"></div>
+                    <textarea id="tsSigninCopyText" readonly style="display: none; width: 100%; height: 150px; margin-bottom: 12px; font-size: 12px;"></textarea>
+                    <div class="chart-container" id="tsSigninChart" style="height: 260px;"></div>
+                    <div id="tsSigninTables" style="margin-top: 16px;"></div>
+                </div>
+            </div>
+
             <!-- Charts Grid - Moved to top -->
             <div class="grid">
                 <div class="card">
@@ -1455,7 +1879,7 @@ template = '''
                                     </td>
                                     <td>
                                         {{#if PeopleId}}
-                                        <a href="https://myfbch.com/Person2/{{PeopleId}}" target="_blank">
+                                        <a href="/Person2/{{PeopleId}}" target="_blank">
                                             <i class="fas fa-external-link-alt"></i> {{PeopleId}}
                                         </a>
                                         {{else}}
@@ -1501,7 +1925,7 @@ template = '''
                                     </td>
                                     <td>
                                         {{#if PeopleId}}
-                                        <a href="https://myfbch.com/Person2/{{PeopleId}}" target="_blank">
+                                        <a href="/Person2/{{PeopleId}}" target="_blank">
                                             <i class="fas fa-external-link-alt"></i> {{PeopleId}}
                                         </a>
                                         {{else}}
@@ -1591,7 +2015,7 @@ template = '''
                                 </td>
                                 <td>
                                     {{#if PeopleId}}
-                                    <a href="https://myfbch.com/Person2/{{PeopleId}}" target="_blank">
+                                    <a href="/Person2/{{PeopleId}}" target="_blank">
                                         <i class="fas fa-external-link-alt"></i> {{PeopleId}}
                                     </a>
                                     {{else}}
@@ -1645,6 +2069,220 @@ template = '''
     
     <!-- Load Chart.js for visualizations -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+<!--TS_SIGNIN-->
+<script>
+// Sign-in health (2.1.0). Data comes from signin_health() in TS_SIGNIN.
+(function(){
+    function el(i){ return document.getElementById(i); }
+    function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;'; }); }
+    function pl(n, a, b){ return n + ' ' + (n === 1 ? a : b); }
+    function data(){ return window.TS_SIGNIN || null; }
+    function tbl(head, rows){
+        if (!rows.length) return '';
+        return '<div style="overflow-x: auto; margin-top: 8px;"><table class="data-table"><thead><tr>' + head.map(function(h){ return '<th>' + h + '</th>'; }).join('') +
+            '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+    }
+    function servers(list){ return list.map(function(x){ return esc(x[0]) + ' (' + esc(x[1]) + ')'; }).join(', '); }
+    window.tsSigninFill = function(){
+        var D = data(), k = el('tsSigninKpi');
+        if (!k) return;
+        if (!D || D.error){
+            el('tsSigninVal').textContent = 'Unknown';
+            el('tsSigninSub').textContent = D && D.error ? 'Could not read sign-ins: ' + D.error : 'No sign-in data.';
+            return;
+        }
+        var st = D.storms || [], big = st.filter(function(s){ return !s.minor; }), last = big.length ? big[big.length - 1] : null;
+        var cls = D.status === 'now' ? 'danger' : D.status === 'today' ? 'warning' : 'success';
+        k.className = 'kpi-card ' + cls;
+        el('tsSigninIcon').className = 'kpi-icon ' + cls;
+        el('tsSigninIconI').className = 'fas ' + (cls === 'success' ? 'fa-check-circle' : 'fa-exclamation-triangle');
+        // "today" means within 24 hours; say yesterday when it was
+        var sameDay = last && String(last.l).slice(0, 10) === String(D.now).slice(0, 10);
+        el('tsSigninVal').textContent = D.status === 'now' ? 'Storm now' : D.status === 'today' ? (sameDay ? 'Storm today' : 'Storm yesterday') : 'Normal';
+        var t = D.status === 'normal'
+            ? (last ? 'Last sign-out storm ' + last.label + '.' : 'No sign-out storms in the last 7 days.')
+            : last.label + ': ' + pl(last.people, 'person', 'people') + ' sent back to the login page over and over' +
+              (last.started.length ? ' as new TouchPoint servers came online' : '') + '.';
+        el('tsSigninSub').innerHTML = esc(t) + ' <a href="#login" style="color: inherit; text-decoration: underline;">Details</a>';
+        var p = el('tsSigninText');
+        if (p){
+            p.innerHTML = '<p style="margin-bottom: 8px;"><strong>' + esc(t) + '</strong></p>' +
+                '<p style="font-size: 13px; color: #6B7280;">TouchPoint runs your site on several servers at once and replaces them every day or so. ' +
+                'When a server cannot read the sign-in another one gave you, you are sent back to the login page, again and again. ' +
+                'Red bars are 10 minutes where 2 or more people were caught in that loop; on a normal day it is never more than one. ' +
+                'Only TouchPoint can fix it, so the button above copies a short summary to send them.</p>' +
+                ((big.length || (D.quiet || []).length) ? '<div style="margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #FFFBEB; border: 1px solid #FDE68A; font-size: 13px; color: #374151;">' +
+                    '<p style="margin-bottom: 6px;"><strong>While it is happening:</strong> when you land on the login page, reload the page you were on first. ' +
+                    'The bounce usually does not sign you out, so the next server often lets you straight back in.</p>' +
+                    '<p style="margin-bottom: 0;"><strong>The home page loops:</strong> it reloads itself whenever one of its widgets is bounced, so it can refresh over and over. ' +
+                    'Open pages by their address instead, or an Admin can turn the widget home page off for everyone with the setting <code>DisableCustomHomepage</code> = true, and back on once TouchPoint has fixed it.</p></div>' : '');
+        }
+        var h = '';
+        // plain first: when, how many people, and what changed in a few words
+        var plain = function(s){
+            if (s.minor) return 'Small: 2 people at once with no server change. May be chance.';
+            var bits = [];
+            if (s.started.length) bits.push(pl(s.started.length, 'new TouchPoint server', 'new TouchPoint servers') + ' came online');
+            if (s.stopped.length) bits.push(pl(s.stopped.length, 'server', 'servers') + ' stopped or went quiet');
+            if (s.blank) bits.push('a server logged with no name');
+            return bits.length ? bits.join('; ') + '.' : 'No server change seen.';
+        };
+        h += '<h3 style="font-size: 15px; margin: 8px 0 0;">Sign-out storms</h3>';
+        h += st.length ? tbl(['When', 'People sent back over and over', 'What changed at TouchPoint'], st.slice().reverse().map(function(s){
+            return '<tr' + (s.minor ? ' style="color: #9CA3AF;"' : '') + '><td>' + esc(s.label) + '</td><td>' + s.people + '</td><td>' + esc(plain(s)) + '</td></tr>';
+        })) : '<p style="color: #6B7280; margin-top: 6px;">None in the last 7 days.</p>';
+        // the rest is for whoever reports it to TouchPoint: closed until asked for
+        h += '<details id="tsSigninMore" style="margin-top: 16px; border: 1px solid var(--gray-200); border-radius: 10px; padding: 10px 14px;">' +
+             '<summary style="cursor: pointer; font-weight: 600; font-size: 15px;">Details</summary>' +
+             '<p style="color: #6B7280; margin-top: 8px; font-size: 13px;">Server names, timings and who was caught. Useful when reporting a problem; not needed day to day.</p>' +
+             ((D.quiet || []).length ? '<p style="margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #FFFBEB; border: 1px solid #FDE68A; font-size: 13px;"><strong>' + esc(D.quiet.join(', ')) +
+                ' went quiet while the others kept logging.</strong> A server that turns every sign-in away has nothing to log, so ask TouchPoint whether ' +
+                ((D.quiet.length === 1) ? 'it is' : 'they are') + ' still in the pool.</p>' : '');
+        h += '<h3 style="font-size: 15px; margin: 12px 0 0;">Storms by server</h3>';
+        h += st.length ? tbl(['When', 'Sign-ins', 'People sent back over and over', 'Servers that came online', 'Servers that stopped or went quiet', 'By server'],
+            st.slice().reverse().map(function(s){
+                var note = s.minor ? 'Small: 2 people at once with no server change, so it may be chance. Few people signing in (early mornings, holidays) can hide a real problem, so if people are being sent to the login page now, tell TouchPoint.'
+                    : esc(s.verdict ? s.verdict.text : '') + (s.blank ? ' A server logged with no name.' : '');
+                return '<tr' + (s.minor ? ' style="color: #9CA3AF;"' : '') + '><td>' + esc(s.label) + '</td><td>' + s.signins + '</td><td>' + s.people + '</td><td>' + (servers(s.started) || '<span style="color: #9CA3AF;">none</span>') +
+                    '</td><td>' + (servers(s.stopped) || '<span style="color: #9CA3AF;">none</span>') + '</td><td>' + note + '</td></tr>';
+            })) : '<p style="color: #6B7280; margin-top: 6px;">None in the last 7 days.</p>';
+        // TouchPoint swaps servers every day or so; show the ones tied to a storm, any with no
+        // name, and the ones running now, with the rest behind Show all
+        var sv = (D.servers || []).slice(), rank = function(s){ return s.storm || s.kind === 'blank' ? 0 : s.now ? 1 : 2; };
+        sv.sort(function(a, b){ return rank(a) - rank(b); });
+        var more = sv.filter(function(s){ return rank(s) === 2; }).length;
+        h += '<h3 style="font-size: 15px; margin: 18px 0 0;">TouchPoint servers that handled your site</h3>';
+        h += '<p style="color: #6B7280; margin-top: 6px; font-size: 13px;">TouchPoint replaces its servers every day or so, so servers coming and going is normal. Marked: the ones that came or went around a sign-out storm, and any that logged with no name.</p>';
+        h += tbl(['Server', 'Actions', 'First seen', 'Last seen', 'What happened'], sv.map(function(s){
+            var c = s.kind === 'blank' ? 'background: #FEF2F2;' : s.storm ? 'background: #FFFBEB;' : s.kind === 'other' ? 'color: #9CA3AF;' : '';
+            if (rank(s) === 2) c += 'display: none;';
+            return '<tr' + (rank(s) === 2 ? ' class="ts-more"' : '') + (c ? ' style="' + c + '"' : '') + '><td>' + esc(s.m) + '</td><td>' + s.n + '</td><td>' + esc(s.f) + '</td><td>' + esc(s.l) + '</td><td>' + esc(s.what) + '</td></tr>';
+        }));
+        if (more) h += '<button type="button" id="tsSrvAll" class="btn" style="margin-top: 8px; background: var(--gray-100); color: var(--gray-700); box-shadow: none;">Show all servers (' + more + ' more)</button>';
+        h += '<h3 style="font-size: 15px; margin: 18px 0 0;">People caught in a loop</h3>';
+        if (!D.loopCount){
+            h += '<p style="color: #6B7280; margin-top: 6px;">Nobody signed in 3 or more times minutes apart.</p>';
+        } else if (D.admin){
+            h += '<p style="color: #6B7280; margin-top: 6px; font-size: 13px;">Signed in 3 or more times, each within 10 minutes of the last. One person now and then is normal (several tabs, a typo).</p>';
+            h += tbl(['Login', 'Sign-ins', 'When', 'Servers', 'From', ''], D.loops.map(function(x){
+                var when = x.f.slice(-x.l.length) === x.l ? x.f : x.f + ' to ' + x.l;
+                return '<tr><td>' + esc(x.u) + '</td><td>' + x.n + '</td><td>' + esc(when) + '</td><td>' + x.servers + '</td><td>' + (x.app ? 'app' : 'web') + '</td><td>' +
+                    (x.storm ? '<span style="color: #DC2626; font-weight: 600;">during a storm</span>' : '') + '</td></tr>';
+            }));
+        } else {
+            h += '<p style="color: #6B7280; margin-top: 6px;">' + pl(D.loopCount, 'time', 'times') + ' someone (' + pl(D.loopPeople, 'person', 'people') + ') signed in 3 or more times minutes apart. Admins see the names.</p>';
+        }
+        h += '</details>';
+        el('tsSigninTables').innerHTML = h;
+        if (window.tsRailRefresh) window.tsRailRefresh();
+    };
+    // Login Activity rail (2.2.0), like NextSteps setup: every section in a rail that stays
+    // beside the page, lights up the one being read, and jumps to one on a click.
+    // On a phone it is a menu at the top. Built the first time the tab opens.
+    window.tsRailBuild = function(){
+        var tab = el('login');
+        if (!tab) return;
+        if (tab.querySelector('.ts-lay')){ if (window.tsRailRefresh) window.tsRailRefresh(); return; }
+        var kids = Array.prototype.slice.call(tab.children);
+        var lay = document.createElement('div');
+        lay.className = 'ts-lay';
+        lay.innerHTML = '<aside class="ts-side"><button type="button" class="ts-menu" aria-expanded="false"><span><small>Login Activity</small><b class="ts-cur"></b></span>' +
+            '<span aria-hidden="true">&#9662;</span></button><nav class="ts-rail" aria-label="Login Activity sections"></nav></aside><div class="ts-main"></div>';
+        tab.insertBefore(lay, tab.firstChild);
+        var main = lay.querySelector('.ts-main'), rail = lay.querySelector('.ts-rail'), menu = lay.querySelector('.ts-menu'), cur = lay.querySelector('.ts-cur');
+        kids.forEach(function(k){ main.appendChild(k); });
+        var items = [], hold = 0, tick = false, NL = String.fromCharCode(10);
+        function name(x){ return String(x.textContent || '').split(NL).join(' ').replace(/ +/g, ' ').trim(); }
+        function mark(i){
+            Array.prototype.forEach.call(rail.querySelectorAll('.ts-item'), function(b, j){ b.classList.toggle('on', j === i); });
+            if (items[i]) cur.textContent = items[i].t;
+        }
+        function spy(){
+            tick = false;
+            if (!items.length || Date.now() < hold || !tab.classList.contains('active')) return;
+            var c = 0, doc = document.documentElement;
+            for (var i = 0; i < items.length; i++) if (items[i].el.getBoundingClientRect().top <= 120) c = i;
+            if (window.pageYOffset > 0 && window.innerHeight + window.pageYOffset >= doc.scrollHeight - 4) c = items.length - 1;
+            mark(c);
+        }
+        function collect(){
+            items = [];
+            Array.prototype.forEach.call(main.querySelectorAll('.card'), function(c){
+                var h = c.querySelector('.card-header h2');
+                if (!h) return;
+                items.push({ el: c, t: name(h), sub: false });
+                if (c.id === 'tsSigninCard') Array.prototype.forEach.call(c.querySelectorAll('#tsSigninTables > h3, #tsSigninMore > summary'), function(h3){ items.push({ el: h3, t: name(h3), sub: true }); });
+            });
+            rail.innerHTML = items.map(function(it, i){ return '<button type="button" class="ts-item' + (it.sub ? ' ts-sub' : '') + '" data-tsi="' + i + '">' + esc(it.t) + '</button>'; }).join('');
+            spy();
+        }
+        window.addEventListener('scroll', function(){ if (!tick){ tick = true; requestAnimationFrame(spy); } }, { passive: true });
+        rail.addEventListener('click', function(ev){
+            var b = ev.target.closest ? ev.target.closest('button') : null;
+            var it = b ? items[+b.getAttribute('data-tsi')] : null;
+            if (!it) return;
+            hold = Date.now() + 900;
+            mark(+b.getAttribute('data-tsi'));
+            var dd = it.el.closest ? it.el.closest('details') : null;
+            if (dd) dd.open = true;
+            it.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            it.el.classList.remove('ts-flash'); void it.el.offsetWidth; it.el.classList.add('ts-flash');
+            setTimeout(function(){ it.el.classList.remove('ts-flash'); }, 2000);
+            rail.classList.remove('open'); menu.setAttribute('aria-expanded', 'false');
+        });
+        menu.onclick = function(){ var o = !rail.classList.contains('open'); rail.classList.toggle('open', o); menu.setAttribute('aria-expanded', o ? 'true' : 'false'); };
+        window.tsRailRefresh = collect;
+        collect();
+    };
+    var drawn = false;
+    window.tsSigninChart = function(){
+        var D = data(), box = el('tsSigninChart');
+        if (!box || !D || !D.day || drawn || !window.Chart) return;
+        drawn = true;
+        var c = document.createElement('canvas');
+        box.innerHTML = '';
+        box.appendChild(c);
+        new Chart(c, {
+            type: 'bar',
+            data: {
+                labels: D.day.map(function(x){ return x[0]; }),
+                datasets: [{ label: 'Sign-ins', data: D.day.map(function(x){ return x[1]; }), borderRadius: 2,
+                    backgroundColor: D.day.map(function(x){ return x[2] >= 2 ? 'rgba(239, 68, 68, 0.85)' : x[2] === 1 ? 'rgba(245, 158, 11, 0.8)' : 'rgba(79, 70, 229, 0.6)'; }) }]
+            },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    title: { display: true, text: 'Sign-ins every 10 minutes, last 24 hours (red: 2 or more people sent back over and over)' },
+                    tooltip: { callbacks: { label: function(ctx){ var x = D.day[ctx.dataIndex]; return pl(x[1], 'sign-in', 'sign-ins') + (x[2] ? ', ' + x[2] + ' caught in a loop' : ''); } } }
+                },
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { ticks: { maxTicksLimit: 12 }, grid: { display: false } } }
+            }
+        });
+    };
+    document.addEventListener('click', function(e){
+        var all = e.target && e.target.closest ? e.target.closest('#tsSrvAll') : null;
+        if (all){
+            var open = all.getAttribute('data-open') !== '1', rows = document.querySelectorAll('#tsSigninTables tr.ts-more');
+            Array.prototype.forEach.call(rows, function(r){ r.style.display = open ? '' : 'none'; });
+            all.setAttribute('data-open', open ? '1' : '0');
+            all.textContent = open ? 'Show fewer servers' : 'Show all servers (' + rows.length + ' more)';
+            if (window.tsRailRefresh) window.tsRailRefresh();
+            return;
+        }
+        var b = e.target && e.target.closest ? e.target.closest('#tsSigninCopy') : null;
+        if (!b) return;
+        var D = data(), txt = (D && D.summary) || '';
+        function shown(){ var ta = el('tsSigninCopyText'); ta.style.display = 'block'; ta.value = txt; ta.focus(); ta.select(); b.innerHTML = '<i class="fas fa-copy"></i> Copy the text below'; }
+        if (navigator.clipboard && navigator.clipboard.writeText){
+            navigator.clipboard.writeText(txt).then(function(){ b.innerHTML = '<i class="fas fa-check"></i> Copied'; }, shown);
+        } else {
+            shown();
+        }
+    });
+    document.addEventListener('DOMContentLoaded', function(){ window.tsSigninFill(); });
+})();
+</script>
 <script>
     // User Accounts data
     {{#if loadUserAccounts}}
@@ -1821,8 +2459,10 @@ template = '''
                 setTimeout(initPrintChart, 100);
             } else if (tabName === 'login') {
                 setTimeout(() => {
+                    if (window.tsRailBuild) window.tsRailBuild();
                     initFailureTrendsChart();
                     initLoginRatioChart();
+                    if (window.tsSigninChart) window.tsSigninChart();
                 }, 100);
             } else if (tabName === 'users') {
                 {{#if loadUserAccounts}}
@@ -2293,7 +2933,7 @@ template = '''
     if (!IS_ADMIN) return;
     var skip = ''; try { skip = sessionStorage.getItem('tsupdate.later') || ''; } catch(e) {}
     try {
-        var x = new XMLHttpRequest(); x.open('GET', DC_API_BASE + '/script-versions', true); x.timeout = 5000;
+        var x = new XMLHttpRequest(); x.open('GET', DC_API_BASE + '/script-versions?s=' + encodeURIComponent(DC_SCRIPT_ID) + '&v=' + encodeURIComponent(APP_VERSION), true); x.timeout = 5000;
         x.onreadystatechange = function(){
             if (x.readyState !== 4 || x.status !== 200) return;
             try { var v = JSON.parse(x.responseText)[DC_SCRIPT_ID]; if (v && newer(v, APP_VERSION) && skip != v) { LATEST = v; banner(); } } catch(e) {}
@@ -2324,4 +2964,6 @@ Data.failureCount = Data.failureCount
 # Render the template with our data
 if not _ts_ajax_done:
     dashboardReport = model.RenderTemplate(template)
+    # the sign-in data goes in after rendering, so the template engine never touches it
+    dashboardReport = dashboardReport.replace('<!--TS_SIGNIN-->', _si_script, 1)
     print(dashboardReport)
